@@ -1,0 +1,181 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Hind Siliguri", "Noto Sans Bengali", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Hind Siliguri", "Noto Sans Bengali", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-bn: "Hind Siliguri", "Noto Sans Bengali", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-navy: #102A43;
+  --color-ocean: #087EBD;
+  --color-skybrand: #21A9E8;
+  --color-tealbrand: #16B8A6;
+  --color-emeraldbrand: #32B768;
+  --color-amberbrand: #FFC857;
+  --color-orangebrand: #FF914D;
+  --color-redbrand: #EF5350;
+  --color-purplebrand: #8067E8;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes river-flow {
+  0% {
+    stroke-dashoffset: 160;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes float-particle {
+  0%, 100% {
+    transform: translateY(0px) translateX(0px);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateY(-12px) translateX(6px);
+    opacity: 0.85;
+  }
+}
+
+@keyframes radar-pulse {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+}
+
+@keyframes mascot-bob {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes mascot-wave {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-14deg);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+  75% {
+    transform: rotate(-10deg);
+  }
+}
+
+@keyframes scan-sweep {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.45;
+  }
+  80% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translateX(120%);
+    opacity: 0;
+  }
+}
+
+.animate-river-flow {
+  stroke-dasharray: 28 14;
+  animation: river-flow 5.5s linear infinite;
+}
+
+.animate-float-particle {
+  animation: float-particle 4.8s ease-in-out infinite;
+}
+
+.animate-radar-pulse {
+  animation: radar-pulse 3s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-mascot-bob {
+  animation: mascot-bob 3s ease-in-out infinite;
+}
+
+.animate-mascot-wave {
+  transform-origin: 78% 68%;
+  animation: mascot-wave 2.4s ease-in-out infinite;
+}
+
+.animate-scan-sweep {
+  animation: scan-sweep 7.5s ease-in-out infinite;
+}
+
+/* Leaflet map refinements */
+.leaflet-container {
+  font-family: var(--font-sans);
+  background: #E4F0FA;
+}
+
+.earth-map-container .leaflet-container {
+  background: #082036;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 12px;
+  border: 1px solid #CBD5E1;
+  box-shadow: 0 10px 25px rgba(16, 42, 67, 0.14);
+}
+
+.leaflet-popup-tip {
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-river-flow,
+  .animate-float-particle,
+  .animate-radar-pulse,
+  .animate-mascot-bob,
+  .animate-mascot-wave,
+  .animate-scan-sweep {
+    animation: none !important;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  aside, header, nav, .no-print {
+    display: none !important;
+  }
+  main {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+  }
+  body {
+    background: #FFFFFF !important;
+  }
+}

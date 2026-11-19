@@ -1,0 +1,6 @@
+{
+  "name": "DeltaShield",
+  "description": "AI-powered satellite flood intelligence, Sentinel-1 SAR detection, farmer protection, and transparent disaster-response platform for Bangladesh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

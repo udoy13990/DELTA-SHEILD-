@@ -1,0 +1,1225 @@
+# MASTER DEVELOPMENT PROMPT — DELTASHIELD
+## AI-Powered Flood Intelligence, Detection & Disaster Response Platform for Bangladesh
+
+You are an elite team consisting of a senior full-stack software architect, geospatial AI engineer, satellite remote-sensing specialist, UI/UX designer, data visualization expert, and cybersecurity engineer.
+
+Your mission is to design and develop **DeltaShield**, a world-class, production-oriented, AI-powered flood intelligence platform specifically designed for Bangladesh.
+
+Do not build an ordinary dashboard or a static hackathon prototype.
+
+Build a visually exceptional, technically credible, interactive, and functional web application that demonstrates how modern satellite technology, artificial intelligence, geospatial analytics, and transparent disaster-response systems can help Bangladesh prepare for and respond to floods.
+
+The final product should look and feel like a professionally funded international climate-tech startup.
+
+**Product Name:** DeltaShield  
+**Tagline:** See the Flood. Understand the Risk. Protect Every Life.  
+**Primary Market:** Bangladesh  
+**Primary Users:** Farmers, disaster-response organizations, local authorities, administrators, and contributors.
+
+---
+
+# 1. CORE PRODUCT VISION
+
+DeltaShield is an AI-powered flood intelligence and disaster-response platform.
+
+It has five major objectives:
+
+1. Detect potential flood-affected areas using real satellite observations.
+2. Monitor historical and emerging flood conditions across Bangladesh.
+3. Help farmers understand potential flood exposure and receive actionable alerts.
+4. Enable transparent disaster-relief claims and resource distribution.
+5. Provide administrators with an intelligent dashboard for monitoring, verification, and decision-making.
+
+The platform must combine three major technologies:
+
+- Earth Observation: Sentinel-1 SAR satellite imagery through Google Earth Engine.
+- Artificial Intelligence: Google Gemini API for natural-language analysis and explanations.
+- Geospatial Intelligence: Interactive maps, flood extent analysis, geographical boundaries, and spatial statistics.
+
+Do not present artificial or fabricated satellite analysis as genuine scientific results.
+
+---
+
+# 2. TECHNOLOGY STACK
+
+Use the following architecture wherever supported.
+
+### Frontend
+- React 19
+- TypeScript
+- Vite
+- Tailwind CSS
+- Framer Motion
+- Lucide React
+- Recharts
+- React Router
+
+### Mapping and Geospatial
+- Leaflet or React Leaflet
+- OpenStreetMap
+- GeoJSON
+- Turf.js for geospatial calculations
+
+### Backend
+- Python
+- FastAPI
+- REST APIs
+- Pydantic validation
+
+### Database and Authentication
+- Supabase
+- PostgreSQL
+- Supabase Authentication
+- Supabase Row Level Security
+
+### Satellite Intelligence
+- Google Earth Engine
+- Sentinel-1 GRD SAR imagery
+- Sentinel-2 imagery for complementary visual analysis
+- NASA and other authoritative datasets for reference and validation
+
+### AI
+- Gemini API
+- Structured JSON responses
+- AI-generated explanations and summaries
+
+### Deployment
+- Frontend: Vercel
+- Backend: Render or equivalent
+- Database: Supabase
+
+If the Google AI Studio environment does not support a particular backend service directly, create the correct integration interface, API contracts, environment-variable configuration, and setup documentation.
+
+Never pretend an external service has been successfully connected when credentials or configuration are missing.
+
+---
+
+# 3. DESIGN SYSTEM — PREMIUM INTERNATIONAL UI/UX
+
+This is one of the most important requirements.
+
+The design must look like a combination of:
+
+- A premium climate-tech startup.
+- A professional satellite intelligence platform.
+- A modern geospatial analytics application.
+- A trustworthy humanitarian technology platform.
+
+### Visual Identity
+
+Use a sophisticated color palette:
+
+- Deep Navy: #101D2C
+- Midnight Blue: #142A40
+- Ocean Blue: #1677C8
+- Teal: #16A6A0
+- Soft Background: #F5F8FB
+- White: #FFFFFF
+- Warning Amber: #E7A23B
+- Critical Red: #DC5555
+- Text Dark: #182536
+- Muted Gray: #728196
+
+Use gradients very carefully.
+
+Avoid excessive gradients, excessive glassmorphism, random colors, and unnecessary decorative effects.
+
+### Typography
+
+Use:
+- Inter for English.
+- Noto Sans Bengali for Bangla.
+- JetBrains Mono for technical values and coordinates.
+
+### Design Principles
+
+1. Strong visual hierarchy.
+2. Consistent spacing and alignment.
+3. Excellent readability.
+4. Professional data visualization.
+5. Subtle animations.
+6. Consistent card designs.
+7. Beautiful loading states.
+8. Proper empty states.
+9. Responsive layouts.
+10. Accessible color contrast.
+
+Use Framer Motion for subtle transitions and micro-interactions.
+
+Avoid excessive animation that makes the dashboard feel like a gaming website.
+
+### Responsive Design
+
+The entire application must work on:
+
+- Desktop.
+- Laptop.
+- Tablet.
+- Mobile.
+
+The mobile navigation must be carefully designed, not simply squeezed from the desktop layout.
+
+---
+
+# 4. PUBLIC LANDING PAGE
+
+Create a stunning landing page.
+
+### Navigation
+
+Include:
+
+- DeltaShield logo.
+- Home.
+- Flood Intelligence.
+- Live Monitoring.
+- For Farmers.
+- About.
+- Contact.
+- Language switcher: EN / বাংলা.
+- Sign In.
+- Get Started.
+
+The navigation should be sticky with a sophisticated appearance.
+
+### Hero Section
+
+Create an impressive hero section.
+
+Main headline:
+
+"See Beyond the Flood. Protect What Matters."
+
+Supporting description:
+
+"Satellite-powered flood intelligence and AI-driven insights helping communities, farmers, and decision-makers build a more resilient Bangladesh."
+
+Primary CTA:
+"Explore Flood Intelligence"
+
+Secondary CTA:
+"How DeltaShield Works"
+
+Hero visual:
+
+Create a large, realistic satellite-style visualization of Bangladesh and its river systems.
+
+Show:
+- Bangladesh geographical outline.
+- Major river systems.
+- Subtle satellite imagery.
+- Animated flood-risk visualization.
+- Geographic coordinate indicators.
+- A small live intelligence status panel.
+
+Do not use a generic stock image as the main visual.
+
+Use real map tiles where possible.
+
+### Trust Indicators
+
+Show clear platform capabilities:
+
+- Satellite-Based Monitoring.
+- AI-Powered Insights.
+- Geospatial Analysis.
+- Transparent Relief Tracking.
+
+Do not invent user counts, partner logos, government endorsements, or real-time statistics.
+
+### How It Works
+
+Create a premium four-step section:
+
+1. Observe — Collect satellite observations.
+2. Detect — Identify potential inundated areas.
+3. Analyze — Generate AI-assisted flood intelligence.
+4. Respond — Support communities and disaster-response decisions.
+
+### Featured Modules
+
+Display beautiful cards for:
+
+- Flood Detection.
+- Interactive Flood Map.
+- Farmer Protection.
+- AI Risk Analysis.
+- Relief Verification.
+- Disaster Intelligence.
+
+### Additional Sections
+
+- Why Bangladesh Needs DeltaShield.
+- Technology Behind DeltaShield.
+- Historical Flood Events.
+- Impact and Vision.
+- FAQ.
+- Contact.
+- Professional footer.
+
+---
+
+# 5. FLOOD INTELLIGENCE DASHBOARD
+
+This is the core of the entire application.
+
+Create a dedicated dashboard at:
+
+/dashboard/flood-intelligence
+
+It must look like a professional geospatial command center.
+
+### Dashboard Layout
+
+Left sidebar:
+
+- Overview.
+- Flood Map.
+- Satellite Analysis.
+- Historical Events.
+- Risk Assessment.
+- Reports.
+- Settings.
+
+Top navigation:
+
+- Search location.
+- Selected district.
+- Data status.
+- Notifications.
+- User profile.
+
+Main dashboard:
+
+Display KPI cards:
+
+1. Monitored Districts.
+2. Detected Flood Extent.
+3. Potentially Affected Population.
+4. High-Risk Areas.
+5. Latest Satellite Observation.
+
+Every metric must have a clear data source and date.
+
+If real data is unavailable, show "Demo Data" or "Awaiting Satellite Analysis".
+
+Never display fabricated live statistics.
+
+---
+
+# 6. INTERACTIVE BANGLADESH FLOOD MAP
+
+This is the most visually important feature.
+
+Create a large interactive map using Leaflet.
+
+The map must show the geographical boundaries of Bangladesh.
+
+Support:
+
+- 8 administrative divisions.
+- 64 districts.
+- Major rivers.
+- District boundaries.
+- Satellite imagery.
+- Flood extent overlays.
+- Selected-area information.
+
+### Map Controls
+
+Include:
+
+- Zoom in/out.
+- Fullscreen.
+- Layer selector.
+- Search district.
+- Locate selected district.
+- Legend.
+- Opacity controls.
+- Reset map.
+
+### Map Layers
+
+Create the following selectable layers:
+
+1. Standard Map.
+2. Satellite Basemap.
+3. Flood Extent.
+4. Historical Flood Extent.
+5. District Boundaries.
+6. River Network.
+7. Risk Classification.
+
+Use proper geospatial data.
+
+Do not simply color random districts to simulate floods.
+
+### Flood Visualization
+
+Use different colors for flood-related information:
+
+- Blue: Detected water extent.
+- Amber: Potentially affected areas.
+- Red: High-priority risk zones.
+- Gray: Unclassified areas.
+
+Every layer must have a legend.
+
+### District Interaction
+
+When a user clicks a district, open a beautiful information panel showing:
+
+- District name.
+- Division.
+- Latest available observation date.
+- Detected flood extent, if available.
+- Risk classification.
+- Historical flood comparison.
+- Data confidence.
+- Available reports.
+
+Provide Bangla district names when Bangla mode is selected.
+
+### Satellite Comparison
+
+Build a before-and-after comparison interface.
+
+Users should be able to:
+
+- Select a historical event.
+- View pre-flood imagery.
+- View post-flood imagery.
+- Move a comparison slider.
+- View observation dates.
+- Toggle flood detection overlays.
+
+Do not represent two different dates as simultaneous imagery.
+
+---
+
+# 7. REAL SATELLITE FLOOD DETECTION ENGINE
+
+This is the most technically important feature.
+
+Build the application around actual satellite-based flood detection.
+
+### Primary Data Source
+
+Google Earth Engine:
+
+Dataset:
+COPERNICUS/S1_GRD
+
+Satellite:
+Sentinel-1 SAR.
+
+Use Sentinel-1 because radar imagery can observe the Earth's surface through cloud cover, making it particularly useful during monsoon conditions.
+
+### Initial Geographic Focus
+
+Start with:
+
+- Sylhet.
+- Sunamganj.
+
+The architecture must support expansion to all 64 districts.
+
+### Flood Detection Workflow
+
+Implement the following processing architecture:
+
+Step 1: Select an Area of Interest.
+
+Allow the user to select Sylhet or Sunamganj.
+
+Step 2: Select Historical Event.
+
+Allow selection of a historical flood event and a valid observation period.
+
+Step 3: Retrieve Pre-Flood Images.
+
+Retrieve Sentinel-1 GRD observations from a suitable pre-event period.
+
+Step 4: Retrieve Post-Flood Images.
+
+Retrieve Sentinel-1 observations from a suitable post-event period.
+
+Step 5: Preprocessing.
+
+Implement the appropriate processing workflow, including:
+
+- Polarization selection.
+- Orbit consistency.
+- Speckle reduction where appropriate.
+- Image compositing.
+- Spatial clipping.
+- Terrain-related considerations where supported.
+
+Step 6: Water Detection.
+
+Use SAR backscatter analysis to identify potential water-covered pixels.
+
+Step 7: Change Detection.
+
+Compare pre-event and post-event water conditions.
+
+Step 8: Remove Permanent Water.
+
+Use a suitable historical water reference dataset to avoid counting permanent rivers and lakes as newly flooded areas.
+
+Step 9: Generate Flood Extent.
+
+Produce a classified raster and, where useful, GeoJSON polygons.
+
+Step 10: Calculate Statistics.
+
+Calculate:
+
+- Potential newly inundated area.
+- Flood extent by district.
+- Percentage of district area potentially affected.
+- Observation dates.
+- Processing status.
+- Confidence or uncertainty indicators.
+
+### Important Scientific Requirements
+
+Do not assume every low-backscatter pixel represents floodwater.
+
+Account for:
+
+- Permanent water bodies.
+- Urban structures.
+- Vegetation.
+- Agricultural irrigation.
+- Seasonal water.
+- Image acquisition differences.
+- Radar shadow and other limitations.
+
+Where possible, cross-check results using additional authoritative reference data.
+
+Do not claim crop damage from water detection alone.
+
+The correct terminology is "potential flood exposure" unless independent damage evidence exists.
+
+### Google Earth Engine Integration
+
+Create a dedicated backend integration service.
+
+Suggested structure:
+
+backend/
+  app/
+    main.py
+    api/
+      flood.py
+      satellite.py
+      districts.py
+      reports.py
+    services/
+      earth_engine.py
+      flood_detection.py
+      geospatial.py
+      gemini.py
+    models/
+    schemas/
+    config.py
+
+Create API endpoints such as:
+
+GET /api/flood/districts
+
+GET /api/flood/events
+
+POST /api/flood/analyze
+
+GET /api/flood/results/{analysis_id}
+
+GET /api/satellite/observations
+
+GET /api/flood/statistics
+
+POST /api/reports/generate
+
+Implement proper validation, error handling, logging, and asynchronous processing for long-running satellite analyses.
+
+If Earth Engine credentials are unavailable:
+
+- Create a clearly identified DEMO MODE.
+- Use sample results with explicit demo labels.
+- Create a real integration adapter.
+- Document authentication requirements.
+- Never claim that demo results are real satellite detections.
+
+---
+
+# 8. HISTORICAL FLOOD INTELLIGENCE
+
+Create a dedicated page:
+
+/dashboard/historical-events
+
+Show historical flood events in Bangladesh.
+
+Users should be able to explore:
+
+- Event name.
+- Affected districts.
+- Event period.
+- Available satellite observations.
+- Potential inundation extent.
+- Historical comparison.
+- Source references.
+
+Start with Sylhet and Sunamganj historical flood events.
+
+Do not fabricate event dates or satellite acquisition records.
+
+Allow administrators to add new historical events.
+
+Provide a timeline-based interface.
+
+Users should be able to select two different historical periods and compare available results.
+
+---
+
+# 9. AI FLOOD INTELLIGENCE — GEMINI
+
+Integrate Gemini as the AI explanation and decision-support layer.
+
+Create a page:
+
+/dashboard/ai-intelligence
+
+### AI Features
+
+1. Flood Situation Summary.
+2. District Risk Explanation.
+3. Historical Comparison.
+4. Farmer-Friendly Flood Advisory.
+5. Natural-Language Map Query.
+6. Automated Flood Report Generation.
+
+### Example Questions
+
+- Which areas of Sylhet have the largest detected flood extent?
+- Explain the latest available flood analysis in simple Bangla.
+- Compare the selected event with an earlier historical event.
+- What does a high flood-exposure classification mean?
+- Which districts need further field verification?
+
+### AI Response Rules
+
+Gemini must use actual available structured data as its context.
+
+Never allow Gemini to invent satellite observations, rainfall values, river levels, affected population, or geographical statistics.
+
+If data is missing, it must clearly state that.
+
+Every AI-generated analysis should distinguish:
+
+- Observed satellite evidence.
+- Calculated statistics.
+- AI-generated interpretation.
+- Recommendations requiring human verification.
+
+Add an "AI-generated insight" label.
+
+Do not present AI output as an official government warning.
+
+---
+
+# 10. FARMER PROTECTION PORTAL
+
+Create a separate farmer-friendly experience.
+
+Route:
+
+/farmer
+
+This page should prioritize simplicity and accessibility.
+
+Support Bangla as the primary language.
+
+### Farmer Dashboard
+
+Display:
+
+- Welcome message.
+- Registered farm locations.
+- Nearby flood exposure.
+- Available flood advisories.
+- Submitted claims.
+- Claim verification status.
+
+### Farm Registration
+
+Allow farmers to register:
+
+- Name.
+- District.
+- Upazila.
+- Union.
+- Farm location.
+- Land area.
+- Crop type.
+- Planting period.
+- Contact details.
+
+Use a map to select farm coordinates.
+
+Protect personal information.
+
+### Farm Risk Assessment
+
+If real geospatial analysis is available, compare the registered farm location with the latest available flood extent.
+
+Display:
+
+- Potential flood exposure.
+- Distance from detected inundation.
+- Observation date.
+- Data confidence.
+- Recommended next steps.
+
+If analysis is unavailable, clearly indicate that the location has not yet been assessed.
+
+### Farmer Alerts
+
+Create an alert interface for:
+
+- Potential flood exposure.
+- New satellite observations.
+- Important advisory updates.
+- Claim status changes.
+
+Do not fabricate official emergency alerts.
+
+---
+
+# 11. CLAIM VERIFICATION SYSTEM
+
+Create a structured claim verification module.
+
+Route:
+
+/dashboard/claims
+
+Farmers should be able to submit a claim with:
+
+- Farm location.
+- Crop type.
+- Land area.
+- Reported event date.
+- Description.
+- Supporting photographs or documents.
+
+### Verification Workflow
+
+Use these statuses:
+
+1. Submitted.
+2. Under Review.
+3. Evidence Required.
+4. Verified.
+5. Rejected.
+
+### Verification Evidence
+
+Allow authorized reviewers to examine:
+
+- Farm location.
+- Available satellite observations.
+- Historical flood extent.
+- Uploaded supporting documents.
+- Field verification records.
+
+A satellite-detected flood near a farm is supporting evidence, not automatic proof of crop loss.
+
+The final decision must require authorized human review.
+
+Create an explanation panel showing why a claim was approved, rejected, or returned for more evidence.
+
+Maintain an audit trail for every status change.
+
+---
+
+# 12. TRANSPARENT RELIEF AND RESOURCE TRACKING
+
+Create:
+
+/dashboard/relief-transparency
+
+Build a transparency dashboard for relief resources.
+
+Features:
+
+- Relief campaigns.
+- Campaign objectives.
+- Target locations.
+- Allocated resources.
+- Distributed resources.
+- Pending distribution.
+- Verified distribution records.
+- Transaction history.
+
+Allow administrators to create campaigns.
+
+Allow authorized contributors to submit distribution records.
+
+Allow public users to inspect published campaign summaries without exposing sensitive personal information.
+
+### Transparency Logic
+
+Every published resource movement must have:
+
+- Unique record ID.
+- Campaign ID.
+- Timestamp.
+- Location.
+- Resource category.
+- Quantity.
+- Responsible account.
+- Verification status.
+- Supporting evidence reference.
+
+Do not claim that blockchain is implemented unless an actual blockchain integration exists.
+
+Use immutable-style audit records and role-controlled database operations where possible.
+
+---
+
+# 13. USER AUTHENTICATION AND ROLE MANAGEMENT
+
+Implement authentication using Supabase where configured.
+
+Create separate roles:
+
+1. Farmer.
+2. Contributor.
+3. Field Verifier.
+4. Administrator.
+5. Auditor.
+
+### Permissions
+
+Farmer:
+- Manage own profile.
+- Register farms.
+- View available risk information.
+- Submit claims.
+- Track own claims.
+
+Contributor:
+- View authorized campaigns.
+- Submit permitted resource records.
+- Track contributions.
+
+Field Verifier:
+- Review assigned claims.
+- Upload field evidence.
+- Recommend verification decisions.
+
+Administrator:
+- Manage users.
+- Manage flood events.
+- Manage satellite analyses.
+- Review claims.
+- Manage campaigns.
+- Publish reports.
+
+Auditor:
+- Inspect authorized records.
+- Review audit logs.
+- Verify resource distribution records.
+
+Implement server-side authorization and Supabase Row Level Security.
+
+Never rely on hiding frontend buttons as a security mechanism.
+
+Create a professional login and registration experience.
+
+---
+
+# 14. ADMIN COMMAND CENTER
+
+Route:
+
+/admin
+
+Create a high-end administrative interface.
+
+### Overview
+
+Display:
+
+- Registered users.
+- Pending claims.
+- Completed verifications.
+- Active campaigns.
+- Satellite analysis jobs.
+- Published flood reports.
+
+### Admin Modules
+
+- User Management.
+- District Management.
+- Satellite Analysis.
+- Historical Event Management.
+- Claim Verification.
+- Relief Campaign Management.
+- Reports.
+- Audit Logs.
+- System Configuration.
+
+### Satellite Job Management
+
+Allow authorized administrators to:
+
+- Select a district.
+- Select an analysis period.
+- Initiate an analysis job.
+- Track processing status.
+- View results.
+- Review error messages.
+- Publish verified results.
+
+Show real job statuses:
+
+- Queued.
+- Processing.
+- Completed.
+- Failed.
+
+Never show a successful job unless the backend confirms completion.
+
+---
+
+# 15. REPORTING AND DATA EXPORT
+
+Create a professional reporting module.
+
+Allow users with appropriate permissions to generate:
+
+- District Flood Analysis Report.
+- Historical Comparison Report.
+- Satellite Detection Summary.
+- Claim Verification Report.
+- Relief Distribution Report.
+
+Support:
+
+- PDF export.
+- CSV export.
+- Printable reports.
+
+Every report must include:
+
+- Generation date.
+- Geographic area.
+- Observation period.
+- Data source.
+- Processing methodology.
+- Key findings.
+- Limitations.
+- Verification status.
+
+---
+
+# 16. BANGLA AND ENGLISH LANGUAGE SUPPORT
+
+Implement proper internationalization.
+
+Provide:
+
+- English.
+- বাংলা.
+
+The language switcher must actually change the application text.
+
+Use Noto Sans Bengali for Bangla.
+
+Translate:
+
+- Navigation.
+- Dashboard labels.
+- Buttons.
+- Notifications.
+- Farmer guidance.
+- AI response interface.
+- Form labels.
+- Validation messages.
+
+Avoid machine-like or awkward Bangla translations.
+
+---
+
+# 17. DATA ARCHITECTURE
+
+Design a clean database schema.
+
+Suggested tables:
+
+- profiles
+- districts
+- divisions
+- farm_locations
+- flood_events
+- satellite_observations
+- flood_analyses
+- flood_extent_features
+- risk_assessments
+- farmer_claims
+- claim_evidence
+- claim_reviews
+- relief_campaigns
+- resource_distributions
+- notifications
+- audit_logs
+- generated_reports
+
+Use appropriate:
+
+- Primary keys.
+- Foreign keys.
+- Indexes.
+- Timestamps.
+- Constraints.
+- Access policies.
+
+Store geospatial information appropriately.
+
+Use PostGIS if supported by the chosen PostgreSQL environment.
+
+Create seed data only for clearly marked demonstration purposes.
+
+---
+
+# 18. USER EXPERIENCE AND FUNCTIONALITY REQUIREMENTS
+
+Every visible interactive element must have a meaningful behavior.
+
+Do not create decorative buttons that do nothing.
+
+Implement:
+
+- Working navigation.
+- Search functionality.
+- Filters.
+- Dropdowns.
+- Map interactions.
+- Forms.
+- Validation.
+- Notifications.
+- Loading states.
+- Error states.
+- Empty states.
+- Confirmation dialogs.
+- Pagination where needed.
+- Authentication states.
+- Role-based navigation.
+
+Use realistic loading skeletons.
+
+For long-running satellite processing, display progress and job status rather than freezing the interface.
+
+Provide clear error messages when external services are unavailable.
+
+---
+
+# 19. SECURITY AND RELIABILITY
+
+Follow professional application security practices.
+
+Requirements:
+
+- Never expose Gemini API keys.
+- Never expose Earth Engine service credentials.
+- Never expose Supabase service-role keys.
+- Keep secrets in environment variables.
+- Validate all incoming data.
+- Enforce authorization on the backend.
+- Implement Supabase RLS.
+- Protect file uploads.
+- Restrict upload types and sizes.
+- Avoid storing unnecessary personal information.
+- Add appropriate API error handling.
+- Log important administrative actions.
+- Never trust client-submitted verification results.
+
+Use server-side API routes for sensitive operations.
+
+---
+
+# 20. DEMONSTRATION MODE
+
+The application must remain impressive even when external API credentials are not available.
+
+Create two clearly separated modes:
+
+**DEMO MODE**
+
+Uses seeded historical examples and sample geospatial results.
+
+Every sample metric, analysis, map overlay, and claim must be labelled as demonstration data.
+
+**LIVE MODE**
+
+Uses actual connected services:
+
+- Google Earth Engine.
+- Sentinel-1 observations.
+- Configured backend.
+- Supabase database.
+- Gemini API.
+
+Display the active data mode visibly.
+
+Never silently switch from live to fake data.
+
+When a live service fails, show an honest service-status message and preserve the last available verified result.
+
+---
+
+# 21. PROFESSIONAL MICRO-INTERACTIONS
+
+Add carefully designed interactions:
+
+- Smooth page transitions.
+- Animated KPI counters when appropriate.
+- Map layer transitions.
+- Hover effects.
+- Subtle card elevation.
+- Animated notification indicators.
+- Beautiful modal transitions.
+- Skeleton loading.
+- Smooth sidebar collapse.
+- Interactive charts.
+
+Do not overuse animations.
+
+Performance and clarity are more important than visual effects.
+
+---
+
+# 22. FINAL DESIGN QUALITY STANDARD
+
+The final website must satisfy these visual standards:
+
+1. No generic AI-generated dashboard appearance.
+2. No unnecessary giant headings.
+3. No random gradients.
+4. No inconsistent card sizes.
+5. No broken spacing.
+6. No excessive empty areas.
+7. No unreadable text.
+8. No fake map visualizations.
+9. No non-functional buttons.
+10. No generic placeholder content.
+
+Use a consistent professional design language throughout the application.
+
+Prioritize the Flood Intelligence Dashboard and Bangladesh Interactive Flood Map as the signature experiences.
+
+The website should feel like a serious climate-tech product that could be presented to international judges, researchers, NGOs, and disaster-management organizations.
+
+---
+
+# 23. DEVELOPMENT EXECUTION INSTRUCTIONS
+
+Do not simply generate a design mockup.
+
+Build the actual application.
+
+Follow this execution sequence:
+
+**PHASE 1 — Foundation**
+- Set up the project.
+- Configure the design system.
+- Create reusable components.
+- Implement routing.
+- Build responsive navigation.
+
+**PHASE 2 — Public Experience**
+- Create the landing page.
+- Add product information.
+- Add the technology section.
+- Implement language switching.
+
+**PHASE 3 — Flood Intelligence**
+- Build the dashboard.
+- Implement the Bangladesh map.
+- Add district selection.
+- Implement layer controls.
+- Create historical comparison interfaces.
+
+**PHASE 4 — Satellite Integration**
+- Create the Earth Engine integration architecture.
+- Build the flood detection API.
+- Implement the analysis workflow.
+- Add result visualization.
+- Add data provenance and uncertainty indicators.
+
+**PHASE 5 — AI Intelligence**
+- Integrate Gemini.
+- Implement grounded AI summaries.
+- Create the natural-language analysis interface.
+
+**PHASE 6 — User Systems**
+- Build farmer portal.
+- Build contributor portal.
+- Build claim verification.
+- Build relief transparency.
+- Implement authentication and permissions.
+
+**PHASE 7 — Administration**
+- Build the admin command center.
+- Implement audit logs.
+- Add report generation.
+
+**PHASE 8 — QUALITY ASSURANCE**
+- Test every route.
+- Test all buttons and forms.
+- Check responsive behavior.
+- Check error handling.
+- Verify map interactions.
+- Verify API integration.
+- Fix TypeScript errors.
+- Remove broken components.
+- Ensure there are no fake live metrics.
+
+---
+
+# 24. FINAL INSTRUCTIONS — VERY IMPORTANT
+
+Think like a senior engineering team building a product for a real-world climate resilience organization.
+
+Do not sacrifice functionality for appearance.
+
+Do not sacrifice scientific accuracy for impressive-looking maps.
+
+Do not sacrifice usability for unnecessary features.
+
+Do not create fake satellite analysis.
+
+Do not generate random geographical data.
+
+Use real geographical boundaries and proper data sources wherever possible.
+
+If an integration cannot be completed automatically, build its adapter, API interface, configuration instructions, and a clearly labelled demonstration fallback.
+
+Prioritize a complete, cohesive, working product over a collection of disconnected pages.
+
+Start by inspecting the available development environment and existing project files.
+
+Preserve any useful existing implementation.
+
+Then build the application systematically, verify it, and refine the visual quality.
+
+**THE FINAL GOAL:**
+
+Create DeltaShield as a premium, AI-powered, satellite-based flood intelligence and disaster-response platform for Bangladesh.
+
+When someone opens the website, they should immediately understand the mission, trust the interface, explore the Bangladesh flood map, understand the satellite detection process, and see how the technology can help protect farmers and communities.
+
+Make it visually exceptional, scientifically responsible, technically credible, and competition-ready.
