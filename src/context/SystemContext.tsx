@@ -88,18 +88,23 @@ export function SystemProvider({ children }: { children: React.ReactNode }) {
 
   const refreshAll = useCallback(async () => {
     try {
-      const [distRes, evtRes, obsRes, statusRes, liveRes] = await Promise.all([
-        apiRequest<{ districts: DistrictRecord[] }>('/api/flood/districts'),
-        apiRequest<{ events: FloodEventRecord[] }>('/api/flood/events'),
-        apiRequest<{ observations: SatelliteObservation[] }>('/api/satellite/observations'),
-        apiRequest<SystemIntegrationStatus>('/api/system/status'),
-        apiRequest<LiveTelemetrySummary>('/api/live/telemetry').catch(() => null),
+      // Populate each successful source immediately: an unavailable telemetry
+      // provider must not prevent district selectors or report forms from loading.
+      const results = await Promise.allSettled([
+        apiRequest<{ districts: DistrictRecord[] }>('/api/flood/districts', { timeoutMs: 15000 })
+          .then(res => setDistricts(res.districts)),
+        apiRequest<{ events: FloodEventRecord[] }>('/api/flood/events', { timeoutMs: 15000 })
+          .then(res => setEvents(res.events)),
+        apiRequest<{ observations: SatelliteObservation[] }>('/api/satellite/observations', { timeoutMs: 15000 })
+          .then(res => setObservations(res.observations)),
+        apiRequest<SystemIntegrationStatus>('/api/system/status', { timeoutMs: 20000 })
+          .then(setSystemStatus),
+        apiRequest<LiveTelemetrySummary>('/api/live/telemetry', { timeoutMs: 30000 })
+          .then(setLiveTelemetry),
       ]);
-      setDistricts(distRes.districts);
-      setEvents(evtRes.events);
-      setObservations(obsRes.observations);
-      setSystemStatus(statusRes);
-      if (liveRes) setLiveTelemetry(liveRes);
+      for (const result of results) {
+        if (result.status === 'rejected') console.error('DeltaShield data source unavailable:', result.reason);
+      }
     } catch (err) {
       console.error('Failed to refresh DeltaShield data:', err);
     } finally {

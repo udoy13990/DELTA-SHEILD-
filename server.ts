@@ -8,6 +8,12 @@ import * as turf from '@turf/turf';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import { store, hashPassword, assessFarmWithTurf } from './server/store';
 import {
+  CommunityReportError,
+  listCommunityReports,
+  reviewCommunityReport,
+  submitCommunityReport,
+} from './server/communityReports';
+import {
   analyzeCropPhotoServer,
   generateDeltaAiReply,
   generateGroundedFloodAnalysis,
@@ -31,8 +37,6 @@ import {
 import { buildDemoRiskProfile, toBnDigits } from './src/data/demoFloodData';
 import type {
   ClaimStatus,
-  CommunityProblemCategory,
-  CommunityReportStatus,
   DataMode,
   EmergencyHelpType,
   FloodAnalysisJob,
@@ -1203,75 +1207,57 @@ async function createApp() {
   // =========================================================================
   // BANGLA-FIRST COMMUNITY REPORTS, EMERGENCY REQUESTS, DONATIONS, VOLUNTEERS, ALERTS & AI
   // =========================================================================
+  function communityReportFailure(error: unknown, res: Response) {
+    if (error instanceof CommunityReportError) {
+      return res.status(error.status).json({ error: error.message, code: error.code });
+    }
+    console.error('Community report operation failed:', error);
+    return res.status(503).json({
+      error: 'প্রতিবেদনের তথ্য সংরক্ষণ বা লোড করা যায়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+      code: 'REPORT_STORAGE_UNAVAILABLE',
+    });
+  }
+
+  // Keep the existing feed response for map and legacy-page consumers.
   app.get('/api/community-reports', (_req, res) => {
     res.json({ reports: store.getState().communityReports });
   });
 
-  app.post('/api/community-reports', (req: AuthedRequest, res) => {
-    const { divisionId, districtId, upazila, villageArea, category, description, photoName, reporterName } =
-      req.body ?? {};
-    if (!districtId || !upazila || !description || String(description).trim().length < 4) {
-      return res.status(400).json({
-        error: 'অনুগ্রহ করে জেলা, উপজেলা ও পরিস্থিতির সংক্ষিপ্ত বিবরণ লিখুন।',
-      });
+  app.get('/api/community-reports/feed', (req, res) => {
+    try {
+      const state = store.getState();
+      return res.json(listCommunityReports(state.communityReports, state.districts, req.query));
+    } catch (error) {
+      return communityReportFailure(error, res);
     }
-    const district = store.getState().districts.find((d) => d.id === districtId);
-    const validCategories: CommunityProblemCategory[] = [
-      'পানি বৃদ্ধি',
-      'রাস্তা ডুবে গেছে',
-      'ঘরবাড়িতে পানি',
-      'ফসলের ক্ষতি',
-      'বাঁধ ভেঙে গেছে',
-      'বিশুদ্ধ পানির সংকট',
-      'আশ্রয়ের প্রয়োজন',
-      'অন্যান্য',
-    ];
-    const safeCat: CommunityProblemCategory = validCategories.includes(category) ? category : 'অন্যান্য';
-    const record = {
-      id: `REP-${String(Date.now()).slice(-6)}`,
-      divisionId: divisionId ? String(divisionId) : district?.divisionId ?? 'sylhet',
-      districtId: String(districtId),
-      upazila: String(upazila).trim(),
-      villageArea: String(villageArea || 'এলাকা কেন্দ্র').trim(),
-      category: safeCat,
-      description: String(description).trim(),
-      photoName: photoName ? String(photoName).replace(/[^a-zA-Z0-9._-]/g, '_') : undefined,
-      reportedAt: new Date().toISOString(),
-      status: 'Pending verification' as CommunityReportStatus,
-      reporterName: reporterName ? String(reporterName).trim() : req.authUser?.name ?? 'নাগরিক প্রতিবেদক (ডেমো)',
-      isDemoData: true,
-    };
-    store.getState().communityReports.unshift(record);
-    store.persist();
-    return res.status(201).json({ report: record });
+  });
+
+  app.get('/api/community-reports/:id', (req, res) => {
+    const report = store.getState().communityReports.find(item => item.id === req.params.id);
+    if (!report) return res.status(404).json({ error: 'প্রতিবেদনটি পাওয়া যায়নি।', code: 'NOT_FOUND' });
+    return res.json({ report });
+  });
+
+  app.post('/api/community-reports', (req: AuthedRequest, res) => {
+    try {
+      const result = store.updateCommunityReports(draft =>
+        submitCommunityReport(draft, store.getState().districts, req.body, req.authUser)
+      );
+      return res.status(result.replayed ? 200 : 201).json(result);
+    } catch (error) {
+      return communityReportFailure(error, res);
+    }
   });
 
   app.patch('/api/community-reports/:id', requireRoles(['admin', 'verifier']), (req: AuthedRequest, res) => {
-    const { status } = req.body ?? {};
-    const validStatuses: CommunityReportStatus[] = [
-      'Pending verification',
-      'Under review',
-      'Verified',
-      'Resolved',
-    ];
-    if (!validStatuses.includes(status)) {
-      return res.status(400).json({ error: 'Invalid report status.' });
+    try {
+      const report = store.updateCommunityReports(draft =>
+        reviewCommunityReport(draft, String(req.params.id), req.body, req.authUser!)
+      );
+      return res.json({ report });
+    } catch (error) {
+      return communityReportFailure(error, res);
     }
-    const target = store.getState().communityReports.find((r) => r.id === req.params.id);
-    if (!target) {
-      return res.status(404).json({ error: 'Report not found.' });
-    }
-    target.status = status;
-    store.persist();
-    store.addAuditLog({
-      actorName: req.authUser!.name,
-      actorRole: req.authUser!.role,
-      action: 'UPDATE_COMMUNITY_REPORT',
-      entityType: 'community_report',
-      entityId: target.id,
-      details: `Updated report ${target.id} status to ${status}.`,
-    });
-    return res.json({ report: target });
   });
 
   app.get('/api/emergency/requests', (_req, res) => {

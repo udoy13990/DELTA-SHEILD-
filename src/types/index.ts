@@ -431,6 +431,27 @@ export interface CommunityFloodReport {
   status: CommunityReportStatus;
   reporterName?: string;
   isDemoData: boolean;
+  revision?: number;
+  updatedAt?: string;
+  history?: CommunityReportHistoryEntry[];
+}
+
+export interface CommunityReportHistoryEntry {
+  id: string;
+  timestamp: string;
+  actorName: string;
+  actorRole: UserRole | 'citizen';
+  fromStatus: CommunityReportStatus | 'New';
+  toStatus: CommunityReportStatus;
+  note: string;
+}
+
+export interface CommunityReportFeed {
+  reports: CommunityFloodReport[];
+  total: number;
+  page: number;
+  pageSize: number;
+  statusCounts: Record<CommunityReportStatus, number>;
 }
 
 export type EmergencyHelpType =
