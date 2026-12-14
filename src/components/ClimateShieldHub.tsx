@@ -24,7 +24,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { apiRequest } from '../lib/api';
+import { ApiError, apiRequest } from '../lib/api';
 import { toBnDigits } from '../data/demoFloodData';
 import type {
   ClimateLabSimulation,
@@ -56,6 +56,10 @@ export function ClimateShieldHub({
 }) {
   const [activeTab, setActiveTab] = useState<ShieldTab>('predict');
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [forecastMode, setForecastMode] = useState<'live' | 'demo'>('live');
+  const [reload, setReload] = useState(0);
+  const percent = (value: number | null) => value === null ? 'N/A' : (value * 100).toFixed(1) + '%';
 
   const [predictData, setPredictData] = useState<PredictAiForecastResult | null>(null);
   const [geoData, setGeoData] = useState<GeoIntelligenceReport | null>(null);
@@ -76,29 +80,33 @@ export function ClimateShieldHub({
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
+    const options = { signal: controller.signal, timeoutMs: 45000 };
     async function loadTab() {
       setLoading(true);
+      setLoadError('');
+      setPredictData(null); setGeoData(null); setImpactData(null); setLabData(null);
       try {
         if (activeTab === 'predict' || activeTab === 'early-alert') {
           const res = await apiRequest<PredictAiForecastResult>(
-            `/api/predict-ai/forecast/${districtId}`
+            `/api/predict-ai/forecast/${districtId}?mode=${forecastMode}`, options
           );
           if (!cancelled) setPredictData(res);
         }
         if (activeTab === 'geo') {
           const res = await apiRequest<GeoIntelligenceReport>(
-            `/api/geo-intelligence/${districtId}`
+            `/api/geo-intelligence/${districtId}`, options
           );
           if (!cancelled) setGeoData(res);
         }
         if (activeTab === 'impactnet') {
           const res = await apiRequest<ImpactNetGraph>(
-            `/api/impactnet/${districtId}?severity=${impactSeverity}`
+            `/api/impactnet/${districtId}?severity=${impactSeverity}`, options
           );
           if (!cancelled) setImpactData(res);
         }
         if (activeTab === 'climatelab') {
-          const res = await apiRequest<ClimateLabSimulation>('/api/climatelab/simulate', {
+          const res = await apiRequest<ClimateLabSimulation>('/api/climatelab/simulate', { ...options,
             method: 'POST',
             body: JSON.stringify({
               districtId,
@@ -109,19 +117,23 @@ export function ClimateShieldHub({
           });
           if (!cancelled) setLabData(res);
         }
-      } catch {
-        // Keep previous state cleanly on transient error
+      } catch (failure) {
+        if (!cancelled) {
+          const details = failure instanceof ApiError ? failure.details as { reasons?: string[] } | undefined : undefined;
+          setLoadError([failure instanceof Error ? failure.message : 'তথ্য পাওয়া যায়নি।', ...(details?.reasons ?? [])].join(' '));
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
     }
     loadTab();
     return () => {
-      cancelled = true;
+      cancelled = true; controller.abort();
     };
-  }, [activeTab, districtId, impactSeverity, labScenario, labMultiplier, labMissingPct]);
+  }, [activeTab, districtId, impactSeverity, labScenario, labMultiplier, labMissingPct, forecastMode, reload]);
 
   const handleTriggerBrowserNotification = async () => {
+    if (!predictData || predictData.districtId !== districtId || loading || loadError) { setNotifStatus('সাম্প্রতিক বৈধ পূর্বাভাস নেই; নোটিফিকেশন পাঠানো হয়নি।'); return; }
     if (typeof window === 'undefined' || !('Notification' in window)) {
       setNotifStatus('আপনার ব্রাউজারে পুশ নোটিফিকেশন সমর্থিত নয়; পর্দায় সতর্কবার্তা দেখুন।');
       return;
@@ -133,7 +145,7 @@ export function ClimateShieldHub({
           : await Notification.requestPermission();
       if (perm === 'granted') {
         const topH = predictData?.horizons?.[1];
-        new Notification(`DeltaShield EarlyAlert AI — ${predictData?.districtNameBn ?? districtId}`, {
+        new Notification(`${forecastMode === 'demo' || alertSimMode ? 'DEMO / SIMULATION' : 'EXPERIMENTAL MODEL'} — ${predictData.districtNameBn}`, {
           body: topH
             ? `${topH.labelBn}: ঝুঁকি স্কোর ${topH.riskScore0to100}/100 (${topH.riskTier}) · পূর্বাভাসিত প্রবাহ ${topH.predictedDischargeM3s} m³/s`
             : 'আগাম সতর্কতা সক্রিয় (মডেল আউটপুট)',
@@ -174,7 +186,7 @@ export function ClimateShieldHub({
               AI পূর্বাভাস, স্যাটেলাইট ভূ-বিশ্লেষণ ও অবকাঠামো ঝুঁকি নেটওয়ার্ক
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-              প্রকৃত Copernicus ERA5, NOAA GFS ও GloFAS তথ্যের ওপর প্রশিক্ষিত পূর্বাভাস — প্রতিটি আউটপুটে উৎসের ধরন (REAL / MODEL OUTPUT / DEMO / SIMULATION) স্পষ্টভাবে উল্লেখিত।
+              পাবলিক আবহাওয়া ও মডেল-করা নদীর প্রবাহ থেকে পরীক্ষামূলক দৈনিক পূর্বাভাস। তথ্য অনুপস্থিত হলে পূর্বাভাস বন্ধ থাকে; ডেমো আলাদা করে চালু করতে হয়।
             </p>
           </div>
 
@@ -223,12 +235,22 @@ export function ClimateShieldHub({
         {loading && (
           <div className="flex items-center gap-2 text-xs text-[#087EBD] font-semibold">
             <RefreshCw className="w-4 h-4 animate-spin" />
-            <span>ERA5, NOAA GFS ও GloFAS ডেটা বিশ্লেষণ চলছে...</span>
+            <span>ইনপুটের সম্পূর্ণতা ও সতেজতা যাচাই হচ্ছে; অনুপস্থিত মান শূন্য করা হচ্ছে না…</span>
           </div>
         )}
 
+        {(activeTab === 'predict' || activeTab === 'early-alert') && (
+          <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+            <p>এই মডেল নদীর প্রবাহের আপেক্ষিক পরিবর্তন অনুমান করে। এটি সরকারি বন্যা সতর্কবার্তা, বন্যার সম্ভাবনা বা ঘূর্ণিঝড়/জলোচ্ছ্বাসের মডেল নয়।</p>
+            <label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={forecastMode === 'demo'} onChange={event => setForecastMode(event.target.checked ? 'demo' : 'live')} />শুধু প্রদর্শনের জন্য সিন্থেটিক ডেমো চালু করুন</label>
+            {forecastMode === 'demo' && <strong className="block">DEMO / SIMULATION: এই সংখ্যাগুলো বাস্তব আবহাওয়া বা নির্ভুলতার প্রমাণ নয়।</strong>}
+            <p className="text-xs">সরকারি তথ্য: <a className="underline" href="https://ffwc.gov.bd/" target="_blank" rel="noreferrer">FFWC বন্যা সতর্কতা</a> · <a className="underline" href="https://www.bmd.gov.bd/p/Cyclone-Track" target="_blank" rel="noreferrer">BMD ঘূর্ণিঝড় তথ্য</a></p>
+          </div>
+        )}
+        {loadError && <div role="alert" className="space-y-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900"><p>{loadError}</p><p>পুরোনো জেলা বা ব্যর্থ অনুরোধের ফল দেখানো হয়নি।</p><button type="button" onClick={() => setReload(value => value + 1)} className="font-bold underline">আবার চেষ্টা করুন</button></div>}
+
         {/* TAB 1: PREDICT AI FORECASTING & TEMPORAL EVALUATION */}
-        {activeTab === 'predict' && predictData && (
+        {activeTab === 'predict' && !loading && predictData?.districtId === districtId && (
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F4F8FC] border border-slate-200 text-xs">
               <div className="flex flex-wrap items-center gap-2">
@@ -241,6 +263,12 @@ export function ClimateShieldHub({
               <span className="text-slate-600">{predictData.scoreDisclaimerBn}</span>
             </div>
 
+            <details className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs" open>
+              <summary className="cursor-pointer font-bold">তথ্যের উৎস ও মূল্যায়নের সীমা</summary>
+              <p className="mt-2">মডেল: {predictData.modelArchitecture} · শেষ সম্পূর্ণ UTC দিন: {predictData.forecastOriginDate}</p>
+              <ul className="mt-2 list-disc space-y-1 pl-4">{predictData.evaluationWarnings.map(message => <li key={message}>{message}</li>)}</ul>
+              <div className="mt-3 space-y-2">{predictData.sourceProvenance.map(source => <div key={source.id} className="flex flex-wrap items-center gap-2"><DataIntegrityBadge status={source.status} compact /><span>{source.name}</span><span>{source.coverageStart} → {source.coverageEnd} · অনুপস্থিত: {source.missingValues}</span></div>)}</div>
+            </details>
             {/* 24h / 48h / 72h Forecast Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {predictData.horizons.map((h) => {
@@ -272,8 +300,9 @@ export function ClimateShieldHub({
                     </div>
                     <div className="text-[11px] text-slate-700 space-y-0.5">
                       <div>
-                        NOAA GFS বৃষ্টি: <strong>{toBnDigits(h.forecastRainMm)} মি.মি.</strong> · ৯৫% সীমা: {toBnDigits(h.confidenceInterval[0])}–{toBnDigits(h.confidenceInterval[1])} m³/s
+                        {predictData.inputDataStatus === 'DEMO' ? 'সিন্থেটিক বৃষ্টি' : 'NOAA GFS বৃষ্টি'}: <strong>{toBnDigits(h.forecastRainMm)} মি.মি.</strong> · পরীক্ষামূলক ত্রুটি ব্যান্ড: {h.confidenceInterval ? `${toBnDigits(h.confidenceInterval[0])}–${toBnDigits(h.confidenceInterval[1])} m³/s` : 'অপর্যাপ্ত ক্যালিব্রেশন'}
                       </div>
+                      <div>পাবলিক GloFAS পূর্বাভাস (আলাদা রেফারেন্স): {h.providerDischargeM3s == null ? 'উপলব্ধ নয়' : toBnDigits(h.providerDischargeM3s) + ' m³/s'}</div>
                       <div>{h.noteBn}</div>
                     </div>
                   </div>
@@ -286,29 +315,32 @@ export function ClimateShieldHub({
               <div className="lg:col-span-7 bg-[#F8FBFF] rounded-2xl border border-slate-200 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-[#102A43]">
-                    প্রকৃত বনাম মডেল পূর্বাভাস (Validation ও Unseen Holdout Test Split)
+                    {predictData.inputDataStatus === 'DEMO' ? 'সিন্থেটিক রেফারেন্স বনাম মডেল ফল' : 'GloFAS রেফারেন্স বনাম সংরক্ষিত আবহাওয়ার পূর্বাভাসে মডেল ফল'}
                   </h3>
-                  <DataIntegrityBadge status="MODEL OUTPUT" compact />
+                  <DataIntegrityBadge status={predictData.dataStatus} compact />
                 </div>
                 <div className="h-64">
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={predictData.validationSeries}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                       <XAxis dataKey="date" tick={{ fontSize: 10 }} tickFormatter={(v) => String(v).slice(5)} />
-                      <YAxis tick={{ fontSize: 10 }} />
+                      <YAxis yAxisId="flow" tick={{ fontSize: 10 }} />
+                      <YAxis yAxisId="rain" orientation="right" tick={{ fontSize: 10 }} />
                       <Tooltip />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
-                      <Bar dataKey="rainfallMm" name="বৃষ্টিপাত (মি.মি.)" fill="#93C5FD" opacity={0.45} />
+                      <Bar yAxisId="rain" dataKey="rainfallMm" name="বৃষ্টিপাত (মি.মি.)" fill="#93C5FD" opacity={0.45} />
                       <Line
                         type="monotone"
+                        yAxisId="flow"
                         dataKey="actualDischargeM3s"
-                        name="প্রকৃত GloFAS প্রবাহ (m³/s)"
+                        name={predictData.inputDataStatus === 'DEMO' ? 'সিন্থেটিক প্রবাহ (m³/s)' : 'GloFAS মডেল-করা প্রবাহ (m³/s)'}
                         stroke="#102A43"
                         strokeWidth={2.2}
                         dot={false}
                       />
                       <Line
                         type="monotone"
+                        yAxisId="flow"
                         dataKey="predictedDischargeM3s"
                         name="Predict AI পূর্বাভাস (m³/s)"
                         stroke="#087EBD"
@@ -324,7 +356,7 @@ export function ClimateShieldHub({
               <div className="lg:col-span-5 bg-[#F8FBFF] rounded-2xl border border-slate-200 p-4 space-y-3 text-xs">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-[#102A43]">
-                    অদেখা টেস্ট ডেটায় বাস্তব মূল্যায়ন (Holdout Test Metrics)
+                    পৃথক টেস্ট অংশে ঐতিহাসিক তুলনা (বাস্তব বন্যার স্কোর নয়)
                   </h3>
                 </div>
                 <div className="grid grid-cols-3 gap-2 tabular-nums">
@@ -343,25 +375,25 @@ export function ClimateShieldHub({
                   <div className="p-2.5 rounded-xl bg-white border border-slate-200">
                     <div className="text-slate-500">F1-Score</div>
                     <div className="text-base font-extrabold text-[#15803D]">
-                      {(predictData.evaluationMetrics.f1Score * 100).toFixed(1)}%
+                      {percent(predictData.evaluationMetrics.f1Score)}
                     </div>
                   </div>
                   <div className="p-2.5 rounded-xl bg-white border border-slate-200">
                     <div className="text-slate-500">Precision</div>
                     <div className="font-bold text-[#102A43]">
-                      {(predictData.evaluationMetrics.precision * 100).toFixed(1)}%
+                      {percent(predictData.evaluationMetrics.precision)}
                     </div>
                   </div>
                   <div className="p-2.5 rounded-xl bg-white border border-slate-200">
                     <div className="text-slate-500">Recall</div>
                     <div className="font-bold text-[#102A43]">
-                      {(predictData.evaluationMetrics.recall * 100).toFixed(1)}%
+                      {percent(predictData.evaluationMetrics.recall)}
                     </div>
                   </div>
                   <div className="p-2.5 rounded-xl bg-white border border-slate-200">
                     <div className="text-slate-500">Accuracy</div>
                     <div className="font-bold text-[#102A43]">
-                      {(predictData.evaluationMetrics.accuracy * 100).toFixed(1)}%
+                      {percent(predictData.evaluationMetrics.accuracy)}
                     </div>
                   </div>
                 </div>
@@ -389,13 +421,19 @@ export function ClimateShieldHub({
 
                 <div className="p-2.5 rounded-xl bg-white border border-slate-200 text-[11px] text-slate-600 space-y-1">
                   <div>
-                    <strong>Temporal Split:</strong> Train {predictData.splitSummary.trainDays}d · Val {predictData.splitSummary.valDays}d · Test {predictData.splitSummary.testDays}d
+                    <strong>Temporal Split:</strong> Train {predictData.splitSummary.trainDays}d · Val {predictData.splitSummary.valDays}d · Calibration {predictData.splitSummary.calibrationDays}d · Test {predictData.splitSummary.testDays}d
                   </div>
                   <div>{predictData.limitationsNoteBn}</div>
                 </div>
               </div>
             </div>
 
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 text-xs">
+              <h3 className="mb-2 font-bold">প্রতি ধাপে টেস্ট ফল: একই দিনে আগের প্রবাহ ধরে রাখার বেসলাইনের সঙ্গে তুলনা</h3>
+              <table className="w-full text-left"><thead><tr><th className="p-2">ধাপ</th><th className="p-2">নমুনা</th><th className="p-2">মডেল RMSE</th><th className="p-2">বেসলাইন RMSE</th><th className="p-2">উচ্চ প্রবাহের উদাহরণ</th><th className="p-2">F1</th><th className="p-2">টেস্টে ব্যান্ড কভারেজ</th></tr></thead>
+                <tbody>{predictData.horizonEvaluations.map(row => <tr key={row.horizon} className="border-t"><td className="p-2">{row.horizon}</td><td className="p-2">{row.samples}</td><td className="p-2">{row.rmse?.toFixed(2) ?? 'N/A'}</td><td className="p-2">{row.persistenceRmse?.toFixed(2) ?? 'N/A'}</td><td className="p-2">{row.positiveEvents}</td><td className="p-2">{percent(row.f1Score)}</td><td className="p-2">{percent(row.holdoutBandCoverage)}</td></tr>)}</tbody>
+              </table><p className="mt-2 text-slate-600">N/A অর্থ স্কোরটি বিচার করার উদাহরণ নেই। কভারেজ হলো ঐতিহাসিক টেস্টে ব্যান্ডের মধ্যে থাকা ফলের অনুপাত; ভবিষ্যতের নিশ্চয়তা নয়।</p>
+            </div>
             {/* Feature Weights & Explainability */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
               <div className="lg:col-span-6 p-4 rounded-xl bg-[#F4F8FC] border border-slate-200 space-y-2">
@@ -428,7 +466,7 @@ export function ClimateShieldHub({
         )}
 
         {/* TAB 2: GEOINTELLIGENCE & LIFE/ASSET PROTECTION */}
-        {activeTab === 'geo' && geoData && (
+        {activeTab === 'geo' && !loading && geoData?.districtId === districtId && (
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl bg-[#F4F8FC] border border-slate-200 text-xs">
               <div className="flex flex-wrap items-center gap-2">
@@ -498,7 +536,7 @@ export function ClimateShieldHub({
                       <div className="text-slate-600 mt-0.5">{st.detailBn}</div>
                     </div>
                     <DataIntegrityBadge
-                      status={st.status === 'completed' ? 'REAL' : 'DEMO'}
+                      status={st.step === 1 && geoData.satelliteDataStatus === 'REAL' ? 'REAL' : 'DEMO'}
                       compact
                     />
                   </div>
@@ -546,7 +584,7 @@ export function ClimateShieldHub({
         )}
 
         {/* TAB 3: IMPACTNET CASCADING INFRASTRUCTURE GRAPH */}
-        {activeTab === 'impactnet' && impactData && (
+        {activeTab === 'impactnet' && !loading && impactData?.districtId === districtId && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F8F5FF] border border-purple-200 text-xs">
               <div className="flex flex-wrap items-center gap-2">
@@ -690,17 +728,17 @@ export function ClimateShieldHub({
         )}
 
         {/* TAB 4: EARLYALERT AI */}
-        {activeTab === 'early-alert' && predictData && (
+        {activeTab === 'early-alert' && !loading && predictData?.districtId === districtId && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-[#FFF8EB] border border-amber-300 text-xs">
               <div className="space-y-1">
                 <div className="flex items-center gap-2 font-bold text-[#102A43] text-sm">
                   <AlertTriangle className="w-4 h-4 text-[#EA580C]" />
-                  <span>EarlyAlert AI — স্বয়ংক্রিয় আগাম সতর্কবার্তা ইঞ্জিন</span>
-                  <DataIntegrityBadge status={alertSimMode ? 'SIMULATION' : 'MODEL OUTPUT'} compact />
+                  <span>EarlyAlert — পরীক্ষামূলক নদী-প্রবাহ নজরদারি</span>
+                  <DataIntegrityBadge status={alertSimMode || forecastMode === 'demo' ? 'SIMULATION' : 'MODEL OUTPUT'} compact />
                 </div>
                 <p className="text-slate-700">
-                  Predict AI + NOAA GFS পূর্বাভাস ও GloFAS নদী সীমা মিলিয়ে ৪-স্তরের সতর্কতা তৈরি করে (সরকারি ৯৯৯/১০৯০ এর বিকল্প নয়)।
+                  Predict AI-এর সূত্র-ভিত্তিক স্কোরকে চারটি নজরদারি স্তরে দেখায়; এগুলো সরকারি নদীর বিপদসীমা নয় (সরকারি ৯৯৯/১০৯০ এর বিকল্প নয়)।
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">

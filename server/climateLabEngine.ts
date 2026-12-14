@@ -9,7 +9,7 @@ export async function runClimateLabSimulation(params: {
 }): Promise<ClimateLabSimulation> {
   const dataset = await fetchDistrictClimateDataset(params.district);
   const multiplier = Math.max(1.0, Math.min(3.5, Number(params.rainfallMultiplier) || 1.8));
-  const missingRate = Math.max(0, Math.min(45, Math.round(Number(params.missingRatePct) || 15)));
+  const missingRate = Math.max(0, Math.min(45, Math.round(Number.isFinite(params.missingRatePct) ? params.missingRatePct : 15)));
 
   // Take 30-day window from ERA5 baseline to ground synthetic perturbation realistically
   const baseWindow = dataset.historyRows.slice(-30);

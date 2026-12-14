@@ -11,6 +11,7 @@ import {
   ShieldAlert,
   Users,
 } from 'lucide-react';
+import { CommunityReportsPanel } from '../components/CommunityReportsPanel';
 import { PortalShell } from '../components/PortalShell';
 import { useAuth } from '../context/AuthContext';
 import { useSystem } from '../context/SystemContext';
@@ -18,7 +19,6 @@ import { toBnDigits } from '../data/demoFloodData';
 import { apiRequest } from '../lib/api';
 import type {
   CommunityFloodReport,
-  CommunityReportStatus,
   DonationCampaignItem,
   EmergencyHelpRequest,
   FloodAlertItem,
@@ -136,19 +136,6 @@ export function AdminCenterPage() {
       );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to publish alert');
-    }
-  };
-
-  const handleReportStatus = async (id: string, status: CommunityReportStatus) => {
-    try {
-      await apiRequest(`/api/community-reports/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status }),
-      });
-      await loadAllAdmin();
-      notify(`রিপোর্ট ${id} আপডেট করা হয়েছে: ${status}`);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to update report');
     }
   };
 
@@ -418,48 +405,7 @@ export function AdminCenterPage() {
         )}
 
         {/* TAB 3: REVIEW COMMUNITY REPORTS */}
-        {activeTab === 'reports' && (
-          <div className="space-y-3">
-            {reports.map((r) => (
-              <div
-                key={r.id}
-                className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-              >
-                <div className="space-y-1">
-                  <div className="font-bold text-[#102A43]">
-                    {r.id} · {districts.find((d) => d.id === r.districtId)?.nameBn ?? r.districtId},{' '}
-                    {r.upazila} — {r.category}
-                  </div>
-                  <p className="text-slate-600">{r.description}</p>
-                </div>
-                <div className="flex flex-wrap gap-1.5 shrink-0">
-                  {(
-                    ['Pending verification', 'Under review', 'Verified', 'Resolved'] as CommunityReportStatus[]
-                  ).map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => handleReportStatus(r.id, st)}
-                      className={`px-2.5 py-1.5 rounded-lg font-bold border ${
-                        r.status === st
-                          ? 'bg-[#087EBD] text-white border-[#087EBD]'
-                          : 'bg-[#F4F8FC] text-[#102A43] border-slate-200'
-                      }`}
-                    >
-                      {st === 'Pending verification'
-                        ? 'অপেক্ষায়'
-                        : st === 'Under review'
-                          ? 'পর্যালোচনায়'
-                          : st === 'Verified'
-                            ? 'যাচাইকৃত'
-                            : 'সমাধান'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        {activeTab === 'reports' && <CommunityReportsPanel showSubmissionForm={false} />}
 
         {/* TAB 4: EMERGENCY REQUESTS */}
         {activeTab === 'emergency' && (

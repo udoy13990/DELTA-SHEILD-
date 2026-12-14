@@ -1,11 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   Ambulance,
   CheckCircle2,
   Droplets,
-  FileWarning,
   HeartHandshake,
   Home,
   LifeBuoy,
@@ -28,6 +27,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { CommunityReportsPanel } from '../components/CommunityReportsPanel';
 import { ClimateHealthAdminPanel } from '../components/ClimateHealthAdminPanel';
 import { PortalShell } from '../components/PortalShell';
 import { RescueOptimizerPanel } from '../components/RescueOptimizerPanel';
@@ -41,8 +41,6 @@ import {
 } from '../data/demoFloodData';
 import { apiRequest } from '../lib/api';
 import type {
-  CommunityFloodReport,
-  CommunityProblemCategory,
   DemoDonationReceipt,
   DonationCampaignItem,
   EmergencyHelpRequest,
@@ -91,17 +89,6 @@ const EMERGENCY_CARDS: Array<{
   },
 ];
 
-const COMMUNITY_CATEGORIES: CommunityProblemCategory[] = [
-  'পানি বৃদ্ধি',
-  'রাস্তা ডুবে গেছে',
-  'ঘরবাড়িতে পানি',
-  'ফসলের ক্ষতি',
-  'বাঁধ ভেঙে গেছে',
-  'বিশুদ্ধ পানির সংকট',
-  'আশ্রয়ের প্রয়োজন',
-  'অন্যান্য',
-];
-
 const PRESET_AMOUNTS = [100, 200, 500, 1000, 2500];
 const PAYMENT_METHODS: Array<'bKash' | 'Nagad' | 'Rocket' | 'Bank transfer'> = [
   'bKash',
@@ -115,20 +102,17 @@ export function ReliefHubPage({ initialTab = 'emergency' }: { initialTab?: Relie
   const { user, loginDemoRole } = useAuth();
   const { districts } = useSystem();
 
-  const tabParam = searchParams.get('tab') as ReliefTab | null;
+  const tabParam = searchParams.get('tab');
   const distParam = searchParams.get('district') || 'sunamganj';
-
-  const [activeTab, setActiveTab] = useState<ReliefTab>(tabParam || initialTab);
-
-  useEffect(() => {
-    if (tabParam && ['emergency', 'donate', 'community', 'admin'].includes(tabParam)) {
-      setActiveTab(tabParam);
-    }
-  }, [tabParam]);
+  const activeTab: ReliefTab = tabParam && ['emergency', 'donate', 'community', 'admin'].includes(tabParam)
+    ? tabParam as ReliefTab : initialTab;
 
   const switchTab = (tab: ReliefTab) => {
-    setActiveTab(tab);
-    setSearchParams({ tab });
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.set('tab', tab);
+      return next;
+    });
   };
 
   // Emergency state
@@ -161,14 +145,7 @@ export function ReliefHubPage({ initialTab = 'emergency' }: { initialTab?: Relie
   const [donateErr, setDonateErr] = useState('');
 
   // Community & Volunteers state
-  const [reports, setReports] = useState<CommunityFloodReport[]>([]);
   const [volunteers, setVolunteers] = useState<VolunteerProfile[]>([]);
-  const [repDistrictId, setRepDistrictId] = useState(distParam);
-  const [repUpazila, setRepUpazila] = useState('তাহিরপুর');
-  const [repVillage, setRepVillage] = useState('');
-  const [repCategory, setRepCategory] = useState<CommunityProblemCategory>('পানি বৃদ্ধি');
-  const [repDesc, setRepDesc] = useState('');
-  const [repMsg, setRepMsg] = useState('');
 
   const [volName, setVolName] = useState('');
   const [volPhone, setVolPhone] = useState('');
@@ -181,34 +158,55 @@ export function ReliefHubPage({ initialTab = 'emergency' }: { initialTab?: Relie
   const [claims, setClaims] = useState<FarmerClaim[]>([]);
   const [adminMsg, setAdminMsg] = useState('');
 
-  const loadAllHubData = async () => {
+  const [hubLoading, setHubLoading] = useState(true);
+  const [hubLoadError, setHubLoadError] = useState('');
+  const hubLoadSequence = useRef(0);
+
+  const loadAllHubData = useCallback(async (signal?: AbortSignal) => {
+    if (signal?.aborted) return;
+    const sequence = ++hubLoadSequence.current;
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    const timer = window.setTimeout(abort, 15000);
+    setHubLoading(true);
+    setHubLoadError('');
     try {
-      const [emgRes, donRes, repRes, volRes, clmRes] = await Promise.all([
-        apiRequest<{ requests: EmergencyHelpRequest[] }>('/api/emergency/requests'),
+      const options = { signal: controller.signal };
+      const [emgRes, donRes, volRes, clmRes] = await Promise.allSettled([
+        apiRequest<{ requests: EmergencyHelpRequest[] }>('/api/emergency/requests', options),
         apiRequest<{ campaigns: DonationCampaignItem[]; receipts: DemoDonationReceipt[] }>(
-          '/api/donations/campaigns'
+          '/api/donations/campaigns', options
         ),
-        apiRequest<{ reports: CommunityFloodReport[] }>('/api/community-reports'),
-        apiRequest<{ volunteers: VolunteerProfile[] }>('/api/volunteers'),
-        apiRequest<{ claims: FarmerClaim[] }>('/api/claims'),
+        apiRequest<{ volunteers: VolunteerProfile[] }>('/api/volunteers', options),
+        apiRequest<{ claims: FarmerClaim[] }>('/api/claims', options),
       ]);
-      setRequests(emgRes.requests);
-      setCampaigns(donRes.campaigns);
-      setReceipts(donRes.receipts);
-      if (!donateCampaignId && donRes.campaigns.length > 0) {
-        setDonateCampaignId(donRes.campaigns[0].id);
-      }
-      setReports(repRes.reports);
-      setVolunteers(volRes.volunteers);
-      setClaims(clmRes.claims);
-    } catch {
-      // keep previous state on transient fetch error
+      if (sequence !== hubLoadSequence.current || signal?.aborted) return;
+      const failed: string[] = [];
+      if (emgRes.status === 'fulfilled') setRequests(emgRes.value.requests);
+      else failed.push('জরুরি অনুরোধ');
+      if (donRes.status === 'fulfilled') {
+        setCampaigns(donRes.value.campaigns);
+        setReceipts(donRes.value.receipts);
+        setDonateCampaignId(current => current || donRes.value.campaigns[0]?.id || '');
+      } else failed.push('অনুদান');
+      if (volRes.status === 'fulfilled') setVolunteers(volRes.value.volunteers);
+      else failed.push('স্বেচ্ছাসেবক');
+      if (clmRes.status === 'fulfilled') setClaims(clmRes.value.claims);
+      else failed.push('ত্রাণ দাবি');
+      if (failed.length) setHubLoadError(failed.join(', ') + ' লোড করা যায়নি। আগে পাওয়া তথ্য থাকলে তা দেখানো হচ্ছে।');
+    } finally {
+      window.clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      if (sequence === hubLoadSequence.current && !signal?.aborted) setHubLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadAllHubData();
-  }, []);
+    const controller = new AbortController();
+    void loadAllHubData(controller.signal);
+    return () => { controller.abort(); hubLoadSequence.current++; };
+  }, [loadAllHubData, user?.id, user?.role]);
 
   const emgUpazilas = useMemo(
     () =>
@@ -223,20 +221,6 @@ export function ReliefHubPage({ initialTab = 'emergency' }: { initialTab?: Relie
       setEmgUpazila(emgUpazilas[0]);
     }
   }, [emgUpazilas, emgUpazila]);
-
-  const repUpazilas = useMemo(
-    () =>
-      getUpazilasForDistrict(
-        repDistrictId,
-        districts.find((d) => d.id === repDistrictId)?.nameBn
-      ),
-    [repDistrictId, districts]
-  );
-  useEffect(() => {
-    if (repUpazilas.length > 0 && !repUpazilas.includes(repUpazila)) {
-      setRepUpazila(repUpazilas[0]);
-    }
-  }, [repUpazilas, repUpazila]);
 
   const volUpazilas = useMemo(
     () =>
@@ -320,38 +304,6 @@ export function ReliefHubPage({ initialTab = 'emergency' }: { initialTab?: Relie
       setDonateErr(err instanceof Error ? err.message : 'অনুদান প্রক্রিয়া সম্পন্ন হয়নি।');
     } finally {
       setDonating(false);
-    }
-  };
-
-  const handleCommunityReportSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setRepMsg('');
-    if (repDesc.trim().length < 4) {
-      setRepMsg('অনুগ্রহ করে পরিস্থিতির সংক্ষিপ্ত বিবরণ লিখুন।');
-      return;
-    }
-    try {
-      const dist = districts.find((d) => d.id === repDistrictId);
-      const res = await apiRequest<{ report: CommunityFloodReport }>(
-        '/api/community-reports',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            divisionId: dist?.divisionId || 'sylhet',
-            districtId: repDistrictId,
-            upazila: repUpazila,
-            villageArea: repVillage || 'এলাকা কেন্দ্র',
-            category: repCategory,
-            description: repDesc,
-          }),
-        }
-      );
-      setRepMsg(`প্রতিবেদন গৃহীত হয়েছে! নম্বর: ${res.report.id}`);
-      setRepDesc('');
-      setRepVillage('');
-      await loadAllHubData();
-    } catch (err) {
-      setRepMsg(err instanceof Error ? err.message : 'প্রতিবেদন পাঠানো যায়নি।');
     }
   };
 
@@ -482,6 +434,14 @@ export function ReliefHubPage({ initialTab = 'emergency' }: { initialTab?: Relie
             <span>জরুরি হেল্পলাইন: ৯৯৯ / ১০৯০</span>
           </div>
         </div>
+
+        {hubLoading && <p role="status" className="text-xs text-slate-600">সহায়তা কেন্দ্রের তথ্য হালনাগাদ হচ্ছে…</p>}
+        {hubLoadError && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <p>{hubLoadError}</p>
+            <button type="button" disabled={hubLoading} onClick={() => void loadAllHubData()} className="font-bold underline disabled:opacity-50">আবার চেষ্টা করুন</button>
+          </div>
+        )}
 
         {/* TAB 1: EMERGENCY RESCUE & SHELTERS */}
         {activeTab === 'emergency' && (
@@ -831,114 +791,12 @@ export function ReliefHubPage({ initialTab = 'emergency' }: { initialTab?: Relie
         {/* TAB 3: COMMUNITY FLOOD REPORTS & VOLUNTEERS */}
         {activeTab === 'community' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Community Flood Reports */}
-            <section className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
-              <h3 className="text-lg font-bold text-[#102A43] inline-flex items-center gap-2">
-                <FileWarning className="w-5 h-5 text-[#087EBD]" />
-                এলাকার বন্যা পরিস্থিতি জানান
-              </h3>
-              <form onSubmit={handleCommunityReportSubmit} className="space-y-3 text-xs">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold mb-1">জেলা</label>
-                    <select
-                      value={repDistrictId}
-                      onChange={(e) => setRepDistrictId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#F4F8FC] border border-slate-200"
-                    >
-                      {districts.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.nameBn}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">উপজেলা</label>
-                    <select
-                      value={repUpazila}
-                      onChange={(e) => setRepUpazila(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#F4F8FC] border border-slate-200"
-                    >
-                      {repUpazilas.map((u) => (
-                        <option key={u} value={u}>
-                          {u}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold mb-1">সমস্যার ধরন</label>
-                    <select
-                      value={repCategory}
-                      onChange={(e) => setRepCategory(e.target.value as CommunityProblemCategory)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#F4F8FC] border border-slate-200"
-                    >
-                      {COMMUNITY_CATEGORIES.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">গ্রাম বা ওয়ার্ড</label>
-                    <input
-                      type="text"
-                      value={repVillage}
-                      onChange={(e) => setRepVillage(e.target.value)}
-                      placeholder="যেমন: পূর্বপাড়া"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">সংক্ষিপ্ত বিবরণ *</label>
-                  <textarea
-                    rows={2}
-                    value={repDesc}
-                    onChange={(e) => setRepDesc(e.target.value)}
-                    placeholder="রাস্তা, ঘরবাড়ি বা বাঁধের বর্তমান অবস্থা লিখুন..."
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                  />
-                </div>
-                {repMsg && (
-                  <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-900 font-semibold">
-                    {repMsg}
-                  </div>
-                )}
-                <button
-                  type="submit"
-                  className="w-full py-2.5 rounded-xl bg-[#087EBD] text-white font-bold cursor-pointer"
-                >
-                  প্রতিবেদন পাঠান
-                </button>
-              </form>
-
-              <div className="space-y-2 max-h-56 overflow-y-auto pt-2 border-t border-slate-100 text-xs">
-                {reports.slice(0, 6).map((r) => (
-                  <div
-                    key={r.id}
-                    className="p-3 rounded-xl bg-[#F4F8FC] border border-slate-200 flex items-start justify-between gap-2"
-                  >
-                    <div>
-                      <div className="font-bold text-[#102A43]">
-                        {r.category} · {r.upazila} ({r.villageArea})
-                      </div>
-                      <div className="text-slate-600 mt-0.5">{r.description}</div>
-                    </div>
-                    <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold text-[#087EBD] shrink-0">
-                      {r.status}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
+            <div className="lg:col-span-8 min-w-0">
+              <CommunityReportsPanel initialDistrictId={distParam} />
+            </div>
 
             {/* Volunteer Network */}
-            <section className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+            <section className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
               <h3 className="text-lg font-bold text-[#102A43] inline-flex items-center gap-2">
                 <Users className="w-5 h-5 text-[#8067E8]" />
                 স্বেচ্ছাসেবক হিসেবে যুক্ত হোন
@@ -1161,6 +1019,7 @@ export function ReliefHubPage({ initialTab = 'emergency' }: { initialTab?: Relie
 
         {activeTab === 'admin' && (
           <div className="space-y-6">
+            <CommunityReportsPanel showSubmissionForm={false} />
             <ClimateHealthAdminPanel />
             <RescueOptimizerPanel />
           </div>

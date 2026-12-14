@@ -8,16 +8,17 @@ import { DataIntegrityBadge } from './DataIntegrityBadge';
 export function ClimateHealthAdminPanel() {
   const [report, setReport] = useState<ClimateHealthReport | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const loadHealth = async (force = false) => {
-    setLoading(true);
+    setLoading(true); setError(''); setReport(null);
     try {
       const res = await apiRequest<ClimateHealthReport>(
         `/api/climate/health${force ? '?refresh=1' : ''}`
       );
       setReport(res);
-    } catch {
-      // ignore transient error
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'API স্বাস্থ্য তথ্য পাওয়া যায়নি।');
     } finally {
       setLoading(false);
     }
@@ -53,6 +54,7 @@ export function ClimateHealthAdminPanel() {
         </button>
       </div>
 
+      {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-900">{error}</p>}
       {report ? (
         <div className="space-y-4">
           {/* Summary KPI Row */}
@@ -67,7 +69,7 @@ export function ClimateHealthAdminPanel() {
             <div className="p-3.5 rounded-xl bg-[#E6F4FC] border border-[#21A9E8]/30">
               <div className="text-slate-600">ডেটা অনুপস্থিতির হার (Missingness)</div>
               <div className="text-xl font-extrabold text-[#087EBD] mt-0.5">
-                {toBnDigits(report.missingDataRatePct)}%
+                {report.missingDataRatePct === null ? 'N/A' : toBnDigits(report.missingDataRatePct) + '%'}
               </div>
               <div className="text-[11px] text-slate-500">৬৪ জেলা লাইভ পর্যবেক্ষণে</div>
             </div>
@@ -77,12 +79,12 @@ export function ClimateHealthAdminPanel() {
                 <Cpu className="w-4 h-4 text-[#087EBD]" />
                 {report.modelStatus.version}
               </div>
-              <div className="text-[11px] text-slate-500">৭০/১৫/১৫ Temporal Split</div>
+              <div className="text-[11px] text-slate-500">৬০/১৫/১০/১৫ কালানুক্রমিক ভাগ</div>
             </div>
             <div className="p-3.5 rounded-xl bg-[#FFF8EB] border border-amber-200">
               <div className="text-slate-600">প্ল্যাটফর্ম পলিগন মোড</div>
               <div className="text-base font-extrabold text-[#B45309] mt-0.5">
-                {report.activeMode === 'LIVE' ? 'LIVE GEE' : 'HYBRID (REAL + DEMO)'}
+                {report.activeMode === 'LIVE' ? 'LIVE GEE' : 'DEMO POLYGONS'}
               </div>
               <div className="text-[11px] text-slate-500">স্বচ্ছ ডেটা লেবেলিং সক্রিয়</div>
             </div>
@@ -117,7 +119,7 @@ export function ClimateHealthAdminPanel() {
             <div className="inline-flex items-center gap-2">
               <Activity className="w-4 h-4 text-[#38BDF8]" />
               <span>
-                <strong>Model Architecture:</strong> {report.modelStatus.architecture}
+                <strong>Model Architecture:</strong> {report.modelStatus.architecture}<br />সর্বশেষ প্রকৃত মডেল মূল্যায়ন: {report.modelStatus.lastEvaluatedAt ? new Date(report.modelStatus.lastEvaluatedAt).toLocaleString('bn-BD') : 'এখনো হয়নি'}
               </span>
             </div>
             <span className="text-[11px] text-sky-200">
@@ -127,7 +129,7 @@ export function ClimateHealthAdminPanel() {
         </div>
       ) : (
         <div className="py-8 text-center text-xs text-slate-500">
-          জলবায়ু API স্বাস্থ্য তথ্য লোড হচ্ছে...
+          {loading ? 'জলবায়ু API স্বাস্থ্য তথ্য লোড হচ্ছে...' : 'তথ্য পাওয়া যায়নি। আবার স্বাস্থ্য পরীক্ষা করুন।'}
         </div>
       )}
     </div>

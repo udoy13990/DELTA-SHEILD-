@@ -68,24 +68,20 @@ export async function generateGeoIntelligenceReport(
         ? 'সক্রিয় সতর্ক প্রস্তুতি (Active Watch)'
         : 'স্বাভাবিক প্রস্তুতি স্তর (Standard Readiness)';
 
-  const geeConfigured = Boolean(
-    process.env.GEE_SERVICE_ACCOUNT_EMAIL?.trim() &&
-      process.env.GEE_PRIVATE_KEY_JSON?.trim()
-  );
 
   return {
     districtId: district.id,
     districtNameBn: district.nameBn,
     districtNameEn: district.nameEn,
     generatedAt: new Date().toISOString(),
-    dataStatus: geeConfigured ? 'REAL' : 'DEMO',
+    dataStatus: 'DEMO',
     satelliteDataStatus:
       snapshot?.latestSentinel1 || snapshot?.latestSentinel2 ? 'REAL' : 'UNAVAILABLE',
-    extentDataStatus: geeConfigured ? 'REAL' : 'DEMO',
+    extentDataStatus: 'DEMO',
     pipelineSteps: [
       {
         step: 1,
-        titleBn: 'প্রাক-বন্যা ও পরবর্তী Sentinel-1 SAR সংগ্রহ',
+        titleBn: 'স্যাটেলাইট ক্যাটালগের মেটাডেটা অনুসন্ধান',
         detailBn: snapshot?.latestSentinel1
           ? `লাইভ STAC দৃশ্য: ${snapshot.latestSentinel1.id} (${snapshot.latestSentinel1.orbitState ?? 'IW'})`
           : 'Planetary Computer STAC Sentinel-1 GRD অনুসন্ধান',
@@ -93,28 +89,28 @@ export async function generateGeoIntelligenceReport(
       },
       {
         step: 2,
-        titleBn: 'অরবিট ক্যালিব্রেশন ও Lee Speckle ফিল্টারিং',
+        titleBn: 'পিক্সেল প্রসেসিং: এই রিপোর্টে সম্পন্ন হয়নি',
         detailBn: 'VH/VV ব্যাকস্ক্যাটার নয়েজ কমিয়ে পানির মসৃণ প্রতিফলন চিহ্নিতকরণ',
-        status: geeConfigured ? 'completed' : 'demo-reference',
+        status: 'demo-reference',
       },
       {
         step: 3,
-        titleBn: 'স্থায়ী নদী ও জলাশয় পৃথকীকরণ (JRC Water Mask)',
-        detailBn: `${permanentRiverKm2} বর্গকি.মি. স্থায়ী নদী (${details64.riversBn}) বন্যার এলাকা থেকে আলাদা করা হয়েছে`,
-        status: geeConfigured ? 'completed' : 'demo-reference',
+        titleBn: 'স্থায়ী পানির আনুমানিক ডেমো পরিমাণ',
+        detailBn: `${permanentRiverKm2} বর্গকি.মি. স্থায়ী নদী (${details64.riversBn}) ধরা হয়েছে; এটি JRC পিক্সেল মাস্কের ফল নয়`,
+        status: 'demo-reference',
       },
       {
         step: 4,
-        titleBn: 'Sentinel-2 অপটিক্যাল ও মেঘ-মুক্ত ক্রস-ভেরিফিকেশন',
+        titleBn: 'Sentinel-2 ক্যাটালগ তথ্য; পিক্সেল যাচাই নয়',
         detailBn: snapshot?.latestSentinel2
           ? `সর্বশেষ Sentinel-2 মেঘের আবরণ: ${snapshot.latestSentinel2.cloudCoverPercent ?? '—'}%`
           : 'Element84 Sentinel-2 L2A ক্রস-চেক',
-        status: snapshot?.latestSentinel2 ? 'completed' : 'demo-reference',
+        status: 'demo-reference',
       },
       {
         step: 5,
         titleBn: 'Turf.js দিয়ে জেলা ও সম্পদ এক্সপোজার বিশ্লেষণ',
-        detailBn: `${intersectedFeatureCount > 0 ? `${intersectedFeatureCount}টি SAR পলিগন` : 'জেলা সীমানা'} বিশ্লেষণে সম্ভাব্য ${potentialFloodExtentKm2} বর্গকি.মি. প্লাবন চিহ্নিত`,
+        detailBn: `${intersectedFeatureCount > 0 ? `${intersectedFeatureCount}টি ডেমো পলিগন` : 'জেলা সীমানা'} বিশ্লেষণে ডেমো হিসেবে ${potentialFloodExtentKm2} বর্গকি.মি. প্লাবন চিহ্নিত`,
         status: 'completed',
       },
     ],
@@ -130,7 +126,7 @@ export async function generateGeoIntelligenceReport(
       highPriorityZonesBn: details64.upazilas.slice(0, 3),
       preparednessCoveragePct,
       responseReadinessLabelBn,
-      protectionNoteBn: `সম্ভাব্য ঝুঁকিপূর্ণ কৃষি জমি (${exposedCroplandKm2} বর্গকি.মি., প্রধান ফসল: ${details64.majorCropsBn}) ও স্থায়ী নদী (${permanentRiverKm2} বর্গকি.মি.) আলাদা করে জীবন ও সম্পদ সুরক্ষা পরিকল্পনা তৈরি করা হয়েছে।`,
+      protectionNoteBn: `সব এক্সপোজার ও প্রস্তুতির পরিমাণ আনুমানিক ডেমো; জেলা সীমানা Voronoi প্রদর্শনী, সরকারি সীমানা নয়। সম্ভাব্য ঝুঁকিপূর্ণ কৃষি জমি (${exposedCroplandKm2} বর্গকি.মি., প্রধান ফসল: ${details64.majorCropsBn}) ও স্থায়ী নদী (${permanentRiverKm2} বর্গকি.মি.) আলাদা করে জীবন ও সম্পদ সুরক্ষা পরিকল্পনা তৈরি করা হয়েছে।`,
     },
   };
 }

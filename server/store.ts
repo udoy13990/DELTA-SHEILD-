@@ -3,6 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import * as turf from '@turf/turf';
 import type { Feature, LineString } from 'geojson';
+import type { CommunityReportState, CommunityReportSubmission } from './communityReports';
 import {
   buildInitialDistrictRecords,
   DEMO_FLOOD_EXTENT_POLYGONS,
@@ -54,6 +55,7 @@ export interface StoreState {
   auditLogs: AuditLogRecord[];
   reports: GeneratedReportRecord[];
   communityReports: CommunityFloodReport[];
+  communityReportSubmissions: CommunityReportSubmission[];
   emergencyRequests: EmergencyHelpRequest[];
   donationCampaigns: DonationCampaignItem[];
   donationReceipts: DemoDonationReceipt[];
@@ -795,6 +797,7 @@ function createInitialState(): StoreState {
     auditLogs,
     reports,
     communityReports: INITIAL_COMMUNITY_REPORTS.map((r) => ({ ...r })),
+    communityReportSubmissions: [],
     emergencyRequests: INITIAL_EMERGENCY_REQUESTS.map((r) => ({ ...r })),
     donationCampaigns: INITIAL_DONATION_CAMPAIGNS.map((c) => ({ ...c })),
     donationReceipts: [],
@@ -841,6 +844,9 @@ class DeltaShieldStore {
           parsed.communityReports = Array.isArray(parsed.communityReports)
             ? parsed.communityReports
             : initial.communityReports;
+          parsed.communityReportSubmissions = Array.isArray(parsed.communityReportSubmissions)
+            ? parsed.communityReportSubmissions
+            : [];
           parsed.emergencyRequests = Array.isArray(parsed.emergencyRequests)
             ? parsed.emergencyRequests
             : initial.emergencyRequests;
@@ -870,14 +876,20 @@ class DeltaShieldStore {
     return initial;
   }
 
-  private saveState(stateToSave: StoreState = this.state): void {
+  private saveState(stateToSave: StoreState = this.state, strict = false): void {
+    const temporaryFile = `${STATE_FILE}.${crypto.randomUUID()}.tmp`;
     try {
       if (!fs.existsSync(DATA_DIR)) {
         fs.mkdirSync(DATA_DIR, { recursive: true });
       }
-      fs.writeFileSync(STATE_FILE, JSON.stringify(stateToSave, null, 2), 'utf-8');
-    } catch {
-      // If filesystem is read-only, continue cleanly in memory
+      fs.writeFileSync(temporaryFile, JSON.stringify(stateToSave, null, 2), {
+        encoding: 'utf-8', mode: 0o600, flag: 'wx',
+      });
+      fs.renameSync(temporaryFile, STATE_FILE);
+    } catch (error) {
+      try { fs.rmSync(temporaryFile, { force: true }); } catch { /* Best-effort cleanup. */ }
+      if (strict) throw error;
+      // Older demo workflows still allow an in-memory fallback.
     }
   }
 
@@ -887,6 +899,20 @@ class DeltaShieldStore {
 
   persist(): void {
     this.saveState();
+  }
+
+  updateCommunityReports<T>(update: (draft: CommunityReportState) => T): T {
+    const draft: CommunityReportState = structuredClone({
+      communityReports: this.state.communityReports,
+      communityReportSubmissions: this.state.communityReportSubmissions,
+      auditLogs: this.state.auditLogs,
+    });
+    const result = update(draft);
+    // Commit the report, retry key and audit entry together. A failed write must
+    // leave memory untouched and must not produce a successful API receipt.
+    this.saveState({ ...this.state, ...draft }, true);
+    Object.assign(this.state, draft);
+    return result;
   }
 
   addAuditLog(entry: Omit<AuditLogRecord, 'id' | 'timestamp'>): AuditLogRecord {

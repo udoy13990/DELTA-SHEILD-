@@ -8,6 +8,12 @@ import * as turf from '@turf/turf';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import { store, hashPassword, assessFarmWithTurf } from './server/store';
 import {
+  CommunityReportError,
+  listCommunityReports,
+  reviewCommunityReport,
+  submitCommunityReport,
+} from './server/communityReports';
+import {
   analyzeCropPhotoServer,
   generateDeltaAiReply,
   generateGroundedFloodAnalysis,
@@ -19,7 +25,8 @@ import {
   getLiveTelemetrySummary,
 } from './server/liveTelemetry';
 import { getClimateHealthReport } from './server/climateDataService';
-import { generatePredictAiForecast } from './server/predictAiEngine';
+import { getSatelliteBackendHealth, runSatelliteAnalysis, validAnalysisGeometry } from './server/satelliteBackend';
+import { PredictionUnavailable, generatePredictAiForecast } from './server/predictAiEngine';
 import { generateGeoIntelligenceReport } from './server/geoIntelligence';
 import { buildImpactNetSimulation } from './server/impactNetEngine';
 import { simulateRescueOptimization } from './server/rescueOptimizerEngine';
@@ -31,8 +38,6 @@ import {
 import { buildDemoRiskProfile, toBnDigits } from './src/data/demoFloodData';
 import type {
   ClaimStatus,
-  CommunityProblemCategory,
-  CommunityReportStatus,
   DataMode,
   EmergencyHelpType,
   FloodAnalysisJob,
@@ -43,7 +48,7 @@ import type {
   UserRole,
 } from './src/types';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT ?? 3000);
 
 function resolveSessionSecret(): string {
   const envSecret = process.env.SESSION_SECRET?.trim();
@@ -149,8 +154,8 @@ function getSystemIntegrationStatus() {
   const geminiConfigured = isGeminiConfigured();
   const { openFloodConnected, openStacConnected } = getCachedTelemetryFlag();
 
-  const activeMode: DataMode =
-    earthEngineConfigured && supabaseConfigured ? 'LIVE' : 'DEMO';
+  // Credentials describe configuration, not proof that demo map layers became live.
+  const activeMode: DataMode = 'DEMO';
 
   return {
     activeMode,
@@ -209,9 +214,11 @@ async function createApp() {
       return res.status(404).json({ error: 'District not found.' });
     }
     try {
-      const forecast = await generatePredictAiForecast(district);
+      if (req.query.mode !== undefined && !['live', 'demo'].includes(String(req.query.mode))) return res.status(400).json({ error: 'Invalid forecast mode.' });
+      const forecast = await generatePredictAiForecast(district, req.query.mode === 'demo' ? 'demo' : 'live');
       return res.json(forecast);
     } catch (err) {
+      if (err instanceof PredictionUnavailable) return res.status(503).json({ error: err.message, code: err.code, reasons: err.reasons, sourceProvenance: err.sources, dataStatus: 'UNAVAILABLE', operationalReady: false });
       return res.status(502).json({
         error: err instanceof Error ? err.message : 'Predict AI forecasting error.',
       });
@@ -245,6 +252,7 @@ async function createApp() {
       getLiveTelemetrySummary(false).catch(() => null),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 1000)),
     ]);
+    if ([totalTeams, totalBoats, totalFoodKits, totalMedicalKits].some((value, index) => value !== undefined && (!Number.isSafeInteger(value) || value < 0 || value > [500, 800, 50000, 20000][index]))) return res.status(400).json({ error: 'Resource budgets must be non-negative integers.' });
     const focus =
       priorityFocus === 'lives-first' || priorityFocus === 'remote-haor'
         ? priorityFocus
@@ -252,10 +260,10 @@ async function createApp() {
     const result = simulateRescueOptimization({
       districts: store.getState().districts,
       liveDistricts: live?.districtsLive,
-      totalTeams: Number(totalTeams) || 40,
-      totalBoats: Number(totalBoats) || 90,
-      totalFoodKits: Number(totalFoodKits) || 4000,
-      totalMedicalKits: Number(totalMedicalKits) || 1200,
+      totalTeams: totalTeams === undefined ? 40 : Number(totalTeams),
+      totalBoats: totalBoats === undefined ? 90 : Number(totalBoats),
+      totalFoodKits: totalFoodKits === undefined ? 4000 : Number(totalFoodKits),
+      totalMedicalKits: totalMedicalKits === undefined ? 1200 : Number(totalMedicalKits),
       priorityFocus: focus,
     });
     return res.json(result);
@@ -277,7 +285,7 @@ async function createApp() {
       district,
       scenarioType: safeScenario,
       rainfallMultiplier: Number(rainfallMultiplier) || 1.8,
-      missingRatePct: Number(missingRatePct) || 15,
+      missingRatePct: missingRatePct === undefined ? 15 : Number(missingRatePct),
     });
     return res.json(result);
   });
@@ -506,7 +514,14 @@ async function createApp() {
       });
     }
 
-    const statusInfo = getSystemIntegrationStatus();
+    const validDate = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+    if (![preFloodStart, preFloodEnd, postFloodStart, postFloodEnd].every(validDate) || preFloodStart >= preFloodEnd || postFloodStart >= postFloodEnd) return res.status(400).json({ error: 'Valid, increasing ISO date windows are required.' });
+    if (req.body.mode !== undefined && !['LIVE', 'DEMO'].includes(req.body.mode)) return res.status(400).json({ error: 'Invalid analysis mode.' });
+    const liveRequested = req.body.mode === 'LIVE';
+    if (liveRequested && !['admin', 'verifier'].includes(req.authUser?.role ?? '')) return res.status(403).json({ error: 'Live satellite processing requires an admin or verifier account.' });
+    if (liveRequested && (!validAnalysisGeometry(req.body.geometryGeojson) || typeof req.body.geometrySource !== 'string' || req.body.geometrySource.trim().length < 5 || req.body.geometrySource.length > 500 || !['VH', 'VV'].includes(polarization))) return res.status(400).json({ error: 'Live analysis requires a verified analysis-area geometry, its source, and VH or VV polarization. Generated demo district cells cannot be used.' });
+    if (liveRequested && !process.env.FASTAPI_BACKEND_URL?.trim()) return res.status(503).json({ error: 'The satellite processing backend is not configured.' });
+    const statusInfo = { activeMode: 'DEMO' as DataMode };
     const jobId = `job-s1-${district.id}-${Date.now()}`;
 
     const job: FloodAnalysisJob = {
@@ -531,11 +546,31 @@ async function createApp() {
     store.getState().analysisJobs.unshift(job);
     store.persist();
 
+    if (liveRequested) {
+      job.currentStep = 'Waiting for the Earth Engine backend; no result verified yet';
+      store.persist();
+      void runSatelliteAnalysis({ district_id: district.id, geometry_geojson: req.body.geometryGeojson,
+        pre_flood_start: preFloodStart, pre_flood_end: preFloodEnd, post_flood_start: postFloodStart, post_flood_end: postFloodEnd,
+        polarization, orbit_direction: job.orbitDirection }).then(result => {
+        const areaKm2 = turf.area(turf.feature(req.body.geometryGeojson)) / 1e6;
+        if (result.inundated_area_km2 > areaKm2 * 1.01) throw new Error('Detected flood area exceeds the supplied analysis area');
+        job.mode = 'LIVE'; job.status = 'completed'; job.progressPercent = 100; job.completedAt = new Date().toISOString();
+        job.currentStep = 'Completed by Earth Engine backend; user-supplied analysis area';
+        job.result = { inundatedAreaKm2: result.inundated_area_km2, districtAreaKm2: areaKm2,
+          affectedPercent: areaKm2 > 0 ? 100 * result.inundated_area_km2 / areaKm2 : 0,
+          permanentWaterMaskedKm2: null, confidenceScore: null,
+          uncertaintyNotes: ['Pixel-level detection is not confirmed damage. No calibrated confidence or permanent-water area was returned.', 'Analysis geometry source supplied by reviewer: ' + req.body.geometrySource.trim()],
+          preImageCount: result.pre_image_count, postImageCount: result.post_image_count, methodologySummary: result.methodology, geojsonFeatureCount: 0 };
+        store.persist();
+      }).catch(error => { job.status = 'failed'; job.progressPercent = 0; job.currentStep = 'Live processing failed; no demo result substituted'; job.errorMessage = error instanceof Error ? error.message : 'Satellite backend failure'; store.persist(); });
+      return res.status(202).json({ job });
+    }
+
     // Asynchronous state machine executing real Turf.js spatial intersection with demo SAR extent
     const steps = [
-      { delay: 600, progress: 30, label: 'Retrieving Pre/Post Sentinel-1 GRD & Orbit Alignment' },
-      { delay: 1300, progress: 55, label: 'Applying Refined Lee Speckle Filter & Backscatter Threshold' },
-      { delay: 2000, progress: 80, label: 'Masking JRC Permanent Water & SRTM Slope (>5 deg)' },
+      { delay: 600, progress: 30, label: 'DEMO: loading synthetic flood polygons; no SAR images retrieved' },
+      { delay: 1300, progress: 55, label: 'DEMO: preparing spatial overlap; no radar filter executed' },
+      { delay: 2000, progress: 80, label: 'DEMO: intersecting polygons; no permanent-water or slope mask executed' },
     ];
 
     steps.forEach((step) => {
@@ -590,7 +625,7 @@ async function createApp() {
       target.progressPercent = 100;
       target.currentStep =
         statusInfo.activeMode === 'DEMO'
-          ? 'Completed (Demo Reference SAR Profile — Awaiting GEE Credentials for Live Pass)'
+          ? 'Completed synthetic polygon overlap; no satellite pixels processed'
           : 'Completed (Live Earth Engine)';
       target.completedAt = new Date().toISOString();
       target.result = {
@@ -598,16 +633,16 @@ async function createApp() {
         districtAreaKm2: district.areaKm2,
         affectedPercent: affectedPct,
         permanentWaterMaskedKm2: permWaterEstimate,
-        confidenceScore: featureCount > 0 ? 0.85 : 0.72,
+        confidenceScore: null,
         uncertaintyNotes: [
           statusInfo.activeMode === 'DEMO'
-            ? 'Executed against DeltaShield Demo Reference SAR polygons because Google Earth Engine credentials are not configured.'
+            ? 'Explicit demo analysis using synthetic flood polygons and generated district cells. It is not a satellite observation.'
             : 'Processed via Copernicus S1_GRD.',
           'Double-bounce radar backscatter in emergent rice crops or dense homestead vegetation can mask shallow standing water.',
           'Cross-verification with BWDB river gauge stations and field teams is required before issuing damage claims.',
         ],
-        preImageCount: 3,
-        postImageCount: 2,
+        preImageCount: 0,
+        postImageCount: 0,
         methodologySummary: `Sentinel-1 IW ${target.polarization} (${target.orbitDirection}) change detection clipped to ${district.nameEn} boundary, JRC permanent water masked.`,
         geojsonFeatureCount: featureCount,
       };
@@ -636,7 +671,8 @@ async function createApp() {
           : job.result.affectedPercent >= 10
           ? 'moderate'
           : 'low';
-      district.dataConfidence = job.result.confidenceScore >= 0.8 ? 'High' : 'Moderate';
+      district.dataConfidence = 'Preliminary';
+      district.isDemoData = job.mode !== 'LIVE';
       district.dataSourceLabel =
         job.mode === 'DEMO' ? 'Sentinel-1A GRD (Demo Reference)' : 'Sentinel-1A GRD (Live GEE)';
     }
@@ -1203,75 +1239,57 @@ async function createApp() {
   // =========================================================================
   // BANGLA-FIRST COMMUNITY REPORTS, EMERGENCY REQUESTS, DONATIONS, VOLUNTEERS, ALERTS & AI
   // =========================================================================
+  function communityReportFailure(error: unknown, res: Response) {
+    if (error instanceof CommunityReportError) {
+      return res.status(error.status).json({ error: error.message, code: error.code });
+    }
+    console.error('Community report operation failed:', error);
+    return res.status(503).json({
+      error: 'প্রতিবেদনের তথ্য সংরক্ষণ বা লোড করা যায়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+      code: 'REPORT_STORAGE_UNAVAILABLE',
+    });
+  }
+
+  // Keep the existing feed response for map and legacy-page consumers.
   app.get('/api/community-reports', (_req, res) => {
     res.json({ reports: store.getState().communityReports });
   });
 
-  app.post('/api/community-reports', (req: AuthedRequest, res) => {
-    const { divisionId, districtId, upazila, villageArea, category, description, photoName, reporterName } =
-      req.body ?? {};
-    if (!districtId || !upazila || !description || String(description).trim().length < 4) {
-      return res.status(400).json({
-        error: 'অনুগ্রহ করে জেলা, উপজেলা ও পরিস্থিতির সংক্ষিপ্ত বিবরণ লিখুন।',
-      });
+  app.get('/api/community-reports/feed', (req, res) => {
+    try {
+      const state = store.getState();
+      return res.json(listCommunityReports(state.communityReports, state.districts, req.query));
+    } catch (error) {
+      return communityReportFailure(error, res);
     }
-    const district = store.getState().districts.find((d) => d.id === districtId);
-    const validCategories: CommunityProblemCategory[] = [
-      'পানি বৃদ্ধি',
-      'রাস্তা ডুবে গেছে',
-      'ঘরবাড়িতে পানি',
-      'ফসলের ক্ষতি',
-      'বাঁধ ভেঙে গেছে',
-      'বিশুদ্ধ পানির সংকট',
-      'আশ্রয়ের প্রয়োজন',
-      'অন্যান্য',
-    ];
-    const safeCat: CommunityProblemCategory = validCategories.includes(category) ? category : 'অন্যান্য';
-    const record = {
-      id: `REP-${String(Date.now()).slice(-6)}`,
-      divisionId: divisionId ? String(divisionId) : district?.divisionId ?? 'sylhet',
-      districtId: String(districtId),
-      upazila: String(upazila).trim(),
-      villageArea: String(villageArea || 'এলাকা কেন্দ্র').trim(),
-      category: safeCat,
-      description: String(description).trim(),
-      photoName: photoName ? String(photoName).replace(/[^a-zA-Z0-9._-]/g, '_') : undefined,
-      reportedAt: new Date().toISOString(),
-      status: 'Pending verification' as CommunityReportStatus,
-      reporterName: reporterName ? String(reporterName).trim() : req.authUser?.name ?? 'নাগরিক প্রতিবেদক (ডেমো)',
-      isDemoData: true,
-    };
-    store.getState().communityReports.unshift(record);
-    store.persist();
-    return res.status(201).json({ report: record });
+  });
+
+  app.get('/api/community-reports/:id', (req, res) => {
+    const report = store.getState().communityReports.find(item => item.id === req.params.id);
+    if (!report) return res.status(404).json({ error: 'প্রতিবেদনটি পাওয়া যায়নি।', code: 'NOT_FOUND' });
+    return res.json({ report });
+  });
+
+  app.post('/api/community-reports', (req: AuthedRequest, res) => {
+    try {
+      const result = store.updateCommunityReports(draft =>
+        submitCommunityReport(draft, store.getState().districts, req.body, req.authUser)
+      );
+      return res.status(result.replayed ? 200 : 201).json(result);
+    } catch (error) {
+      return communityReportFailure(error, res);
+    }
   });
 
   app.patch('/api/community-reports/:id', requireRoles(['admin', 'verifier']), (req: AuthedRequest, res) => {
-    const { status } = req.body ?? {};
-    const validStatuses: CommunityReportStatus[] = [
-      'Pending verification',
-      'Under review',
-      'Verified',
-      'Resolved',
-    ];
-    if (!validStatuses.includes(status)) {
-      return res.status(400).json({ error: 'Invalid report status.' });
+    try {
+      const report = store.updateCommunityReports(draft =>
+        reviewCommunityReport(draft, String(req.params.id), req.body, req.authUser!)
+      );
+      return res.json({ report });
+    } catch (error) {
+      return communityReportFailure(error, res);
     }
-    const target = store.getState().communityReports.find((r) => r.id === req.params.id);
-    if (!target) {
-      return res.status(404).json({ error: 'Report not found.' });
-    }
-    target.status = status;
-    store.persist();
-    store.addAuditLog({
-      actorName: req.authUser!.name,
-      actorRole: req.authUser!.role,
-      action: 'UPDATE_COMMUNITY_REPORT',
-      entityType: 'community_report',
-      entityId: target.id,
-      details: `Updated report ${target.id} status to ${status}.`,
-    });
-    return res.json({ report: target });
   });
 
   app.get('/api/emergency/requests', (_req, res) => {
@@ -1593,8 +1611,8 @@ async function createApp() {
     const predictSummaryBn = predictRes
       ? predictRes.horizons
           .map((h) => `${h.labelBn}: ${h.predictedDischargeM3s} m³/s (${h.riskTier}, স্কোর ${h.riskScore0to100})`)
-          .join(' | ')
-      : undefined;
+          .join(' | ') + ' | EXPERIMENTAL MODEL; not verified flood probability; input mode: ' + predictRes.inputDataStatus + '; origin UTC date: ' + predictRes.forecastOriginDate
+      : 'UNAVAILABLE: required forecast inputs were missing or did not finish; never interpret this as low flood risk.';
 
     const reply = await generateDeltaAiReply({
       message: String(message).trim(),
