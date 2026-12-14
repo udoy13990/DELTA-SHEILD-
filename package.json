@@ -10,6 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "test": "tsx --test server/*.test.ts",
+    "test:predictions": "tsx --test server/predictionReliability.test.ts",
     "test:community": "tsx --test server/communityReports.test.ts"
   },
   "dependencies": {
