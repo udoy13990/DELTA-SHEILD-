@@ -115,8 +115,8 @@ export interface FloodAnalysisJob {
     inundatedAreaKm2: number;
     districtAreaKm2: number;
     affectedPercent: number;
-    permanentWaterMaskedKm2: number;
-    confidenceScore: number;
+    permanentWaterMaskedKm2: number | null;
+    confidenceScore: number | null;
     uncertaintyNotes: string[];
     preImageCount: number;
     postImageCount: number;
@@ -308,6 +308,8 @@ export interface SystemIntegrationStatus {
   lastCheckedAt: string;
 }
 
+export type DischargeSignal = 'Normal' | 'Elevated' | 'High Watch' | 'Unassessed';
+
 export interface LiveRiverStation {
   id: string;
   districtId: string;
@@ -320,11 +322,11 @@ export interface LiveRiverStation {
   maxForecastM3s: number | null;
   sevenDayPeakM3s: number | null;
   dischargeRatio: number | null;
-  signalLevel: 'Normal' | 'Elevated' | 'High Watch';
+  signalLevel: DischargeSignal;
   rain24hMm: number | null;
   rain72hMm: number | null;
   dailyDates: string[];
-  dailyDischargeM3s: number[];
+  dailyDischargeM3s: Array<number | null>;
 }
 
 export interface LiveSatelliteScene {
@@ -367,10 +369,12 @@ export interface LiveDistrictTelemetry {
   meanBaselineM3s: number | null;
   sevenDayPeakM3s: number | null;
   dischargeRatio: number | null;
-  signalLevel: 'Normal' | 'Elevated' | 'High Watch';
+  signalLevel: DischargeSignal;
 }
 
 export interface LiveTelemetrySummary {
+  sourceHealth?: Record<string, { connected: boolean; latencyMs: number | null; checkedAt: string; error: string | null }>;
+  eonetAvailable?: boolean;
   fetchedAt: string;
   openFloodAvailable: boolean;
   openWeatherAvailable: boolean;
@@ -392,12 +396,12 @@ export interface DistrictLiveSnapshot {
   sevenDayPeakM3s: number | null;
   meanBaselineM3s: number | null;
   dischargeRatio: number | null;
-  signalLevel: 'Normal' | 'Elevated' | 'High Watch';
+  signalLevel: DischargeSignal;
   rainTodayMm: number | null;
   rain72hMm: number | null;
   dailyDates: string[];
-  dailyDischargeM3s: number[];
-  dailyRainMm: number[];
+  dailyDischargeM3s: Array<number | null>;
+  dailyRainMm: Array<number | null>;
   latestSentinel1: LiveSatelliteScene | null;
   latestSentinel2: LiveSatelliteScene | null;
 }
@@ -557,18 +561,47 @@ export interface ClimateHealthReport {
   activeMode: DataMode;
   totalSources: number;
   connectedCount: number;
-  missingDataRatePct: number;
+  missingDataRatePct: number | null;
   sources: DataSourceHealth[];
   modelStatus: {
     version: string;
     architecture: string;
     splitSummary: string;
-    lastEvaluatedAt: string;
+    lastEvaluatedAt: string | null;
   };
 }
 
 export type PredictRiskTier = 'GREEN' | 'YELLOW' | 'ORANGE' | 'RED';
 
+export interface PredictionSource {
+  id: string;
+  name: string;
+  kind: 'reanalysis' | 'forecast' | 'forecast-archive' | 'modeled-hydrology' | 'synthetic';
+  status: 'REAL' | 'DEMO' | 'UNAVAILABLE';
+  fetchedAt: string;
+  latencyMs: number | null;
+  coverageStart: string | null;
+  coverageEnd: string | null;
+  missingValues: number;
+  error: string | null;
+}
+export interface HorizonEvaluation {
+  horizon: '24h' | '48h' | '72h';
+  samples: number;
+  mae: number | null;
+  rmse: number | null;
+  persistenceMae: number | null;
+  persistenceRmse: number | null;
+  rmseSkill: number | null;
+  positiveEvents: number;
+  precision: number | null;
+  recall: number | null;
+  f1Score: number | null;
+  accuracy: number | null;
+  confusionMatrix: { tp: number; fp: number; fn: number; tn: number };
+  calibrationSamples: number;
+  holdoutBandCoverage: number | null;
+}
 export interface PredictHorizonItem {
   horizon: '24h' | '48h' | '72h';
   labelBn: string;
@@ -578,7 +611,9 @@ export interface PredictHorizonItem {
   riskScore0to100: number;
   riskTier: PredictRiskTier;
   riskLabelBn: string;
-  confidenceInterval: [number, number];
+  validDate?: string;
+  providerDischargeM3s?: number | null;
+  confidenceInterval: [number, number] | null;
   noteBn: string;
 }
 
@@ -587,8 +622,15 @@ export interface PredictAiForecastResult {
   districtNameBn: string;
   districtNameEn: string;
   generatedAt: string;
-  dataStatus: 'MODEL OUTPUT';
-  inputDataStatus: 'REAL' | 'UNAVAILABLE';
+  dataStatus: 'MODEL OUTPUT' | 'SIMULATION';
+  inputDataStatus: 'REAL' | 'DEMO' | 'UNAVAILABLE';
+  operationalReady: false;
+  forecastOriginDate: string;
+  evaluationMode: string;
+  sourceProvenance: PredictionSource[];
+  horizonEvaluations: HorizonEvaluation[];
+  evaluationWarnings: string[];
+  selectedModel: 'ridge' | 'persistence';
   dataSources: string[];
   modelArchitecture: string;
   modelVersion: string;
@@ -602,15 +644,17 @@ export interface PredictAiForecastResult {
     valRange: string;
     testRange: string;
     missingDaysFilled: number;
+    missingDaysExcluded?: number;
+    calibrationDays?: number;
   };
   horizons: PredictHorizonItem[];
   evaluationMetrics: {
     maeM3s: number;
     rmseM3s: number;
-    precision: number;
-    recall: number;
-    f1Score: number;
-    accuracy: number;
+    precision: number | null;
+    recall: number | null;
+    f1Score: number | null;
+    accuracy: number | null;
     thresholdM3s: number;
     confusionMatrix: {
       tp: number;
@@ -727,12 +771,12 @@ export interface RescueOptimizerResult {
   basicAllocation: {
     estimatedPeopleReached: number;
     highRiskCoveragePct: number;
-    avgResponseHours: number;
+    avgResponseHours: number | null;
   };
   aiOptimizedAllocation: {
     estimatedPeopleReached: number;
     highRiskCoveragePct: number;
-    avgResponseHours: number;
+    avgResponseHours: number | null;
   };
   allocationsByDistrict: RescueOptimizerDistrictPlan[];
   keyInsightsBn: string[];

@@ -1,3 +1,4 @@
+import { allocateBudget, finite } from './predictionMath';
 import type {
   DistrictRecord,
   LiveDistrictTelemetry,
@@ -14,10 +15,12 @@ export function simulateRescueOptimization(params: {
   totalMedicalKits: number;
   priorityFocus?: 'balanced' | 'lives-first' | 'remote-haor';
 }): RescueOptimizerResult {
-  const teams = Math.max(5, Math.min(500, Math.round(params.totalTeams || 40)));
-  const boats = Math.max(5, Math.min(800, Math.round(params.totalBoats || 90)));
-  const foodKits = Math.max(100, Math.min(50000, Math.round(params.totalFoodKits || 4000)));
-  const medicalKits = Math.max(50, Math.min(20000, Math.round(params.totalMedicalKits || 1200)));
+  const budget = (value: number, maximum: number) => {
+    if (!finite(value) || !Number.isSafeInteger(value) || value < 0 || value > maximum) throw new Error('Resource budget is outside the allowed range');
+    return value;
+  };
+  const teams = budget(params.totalTeams, 500), boats = budget(params.totalBoats, 800);
+  const foodKits = budget(params.totalFoodKits, 50000), medicalKits = budget(params.totalMedicalKits, 20000);
 
   const liveMap = new Map((params.liveDistricts ?? []).map((l) => [l.districtId, l]));
 
@@ -57,43 +60,16 @@ export function simulateRescueOptimization(params: {
     .sort((a, b) => b.riskScore * b.exposedPopThousands - a.riskScore * a.exposedPopThousands)
     .slice(0, 6);
 
-  const totalPopWeight = candidates.reduce((s, c) => s + c.exposedPopThousands, 0);
-  const totalAiWeight = candidates.reduce(
-    (s, c) =>
-      s +
-      Math.pow(c.riskScore / 20, params.priorityFocus === 'lives-first' ? 1.85 : 1.5) *
-        Math.sqrt(c.exposedPopThousands),
-    0
-  );
-
-  const allocationsByDistrict: RescueOptimizerDistrictPlan[] = candidates.map((c) => {
-    const basicShare = c.exposedPopThousands / Math.max(1, totalPopWeight);
-    const aiWeight =
-      Math.pow(c.riskScore / 20, params.priorityFocus === 'lives-first' ? 1.85 : 1.5) *
-      Math.sqrt(c.exposedPopThousands);
-    const aiShare = aiWeight / Math.max(1, totalAiWeight);
-
-    const basicTeams = Math.max(1, Math.round(teams * basicShare));
-    const aiTeams = Math.max(1, Math.round(teams * aiShare));
-    const aiBoats = Math.max(1, Math.round(boats * aiShare));
-    const aiFoodKits = Math.max(20, Math.round(foodKits * aiShare));
-    const aiMedicalKits = Math.max(10, Math.round(medicalKits * aiShare));
-
-    const gain = Math.round(((aiShare - basicShare) / Math.max(0.05, basicShare)) * 18 + 14);
-
-    return {
-      districtId: c.district.id,
-      districtNameBn: c.district.nameBn,
-      riskScore0to100: c.riskScore,
-      exposedPopThousands: c.exposedPopThousands,
-      basicTeams,
-      aiTeams,
-      aiBoats,
-      aiFoodKits,
-      aiMedicalKits,
-      estimatedCoverageGainPct: Math.max(6, Math.min(44, gain)),
-    };
-  });
+  const basicWeights = candidates.map(c => c.exposedPopThousands);
+  const riskWeights = candidates.map(c => Math.pow(c.riskScore / 20, params.priorityFocus === 'lives-first' ? 1.85 : 1.5) * Math.sqrt(c.exposedPopThousands));
+  const basicTeamAllocations = allocateBudget(teams, basicWeights), teamAllocations = allocateBudget(teams, riskWeights);
+  const boatAllocations = allocateBudget(boats, riskWeights), foodAllocations = allocateBudget(foodKits, riskWeights), medicalAllocations = allocateBudget(medicalKits, riskWeights);
+  const allocationsByDistrict: RescueOptimizerDistrictPlan[] = candidates.map((c, index) => ({
+    districtId: c.district.id, districtNameBn: c.district.nameBn, riskScore0to100: c.riskScore,
+    exposedPopThousands: c.exposedPopThousands, basicTeams: basicTeamAllocations[index], aiTeams: teamAllocations[index],
+    aiBoats: boatAllocations[index], aiFoodKits: foodAllocations[index], aiMedicalKits: medicalAllocations[index],
+    estimatedCoverageGainPct: basicTeamAllocations[index] ? Math.round(100 * (teamAllocations[index] - basicTeamAllocations[index]) / basicTeamAllocations[index]) : 0,
+  }));
 
   const basicPeople = Math.round(
     allocationsByDistrict.reduce(
@@ -103,10 +79,17 @@ export function simulateRescueOptimization(params: {
   );
   const aiPeople = Math.round(
     allocationsByDistrict.reduce(
-      (s, a) => s + Math.min(a.exposedPopThousands * 1000, a.aiTeams * 680 + a.aiBoats * 95),
+      (s, a) => s + Math.min(a.exposedPopThousands * 1000, a.aiTeams * 520),
       0
     )
   );
+
+  const coverage = (riskBased: boolean) => {
+    const high = allocationsByDistrict.filter(row => row.riskScore0to100 >= 70);
+    const population = high.reduce((sum, row) => sum + row.exposedPopThousands * 1000, 0);
+    const served = high.reduce((sum, row) => sum + Math.min(row.exposedPopThousands * 1000, (riskBased ? row.aiTeams : row.basicTeams) * 520), 0);
+    return population ? Math.round(100 * served / population) : 0;
+  };
 
   const scenarioLabelMap = {
     balanced: 'ভারসাম্যপূর্ণ বহু-জেলা বণ্টন (Balanced)',
@@ -124,19 +107,20 @@ export function simulateRescueOptimization(params: {
     totalMedicalKits: medicalKits,
     basicAllocation: {
       estimatedPeopleReached: basicPeople,
-      highRiskCoveragePct: 61,
-      avgResponseHours: 6.4,
+      highRiskCoveragePct: coverage(false),
+      avgResponseHours: null,
     },
     aiOptimizedAllocation: {
-      estimatedPeopleReached: Math.max(basicPeople + 1200, aiPeople),
-      highRiskCoveragePct: 86,
-      avgResponseHours: 3.9,
+      estimatedPeopleReached: aiPeople,
+      highRiskCoveragePct: coverage(true),
+      avgResponseHours: null,
     },
     allocationsByDistrict,
     keyInsightsBn: [
-      'সাধারণ জনসংখ্যা-ভিত্তিক বণ্টনের তুলনায় AI ঝুঁকি-ভিত্তিক অপ্টিমাইজেশন উচ্চ-ঝুঁকিপূর্ণ জেলায় প্রায় ২৫% বেশি পরিবার দ্রুত কভার করে (সিমুলেশন)।',
-      'নৌযান ও মেডিকেল কিট একসাথে সড়ক-বিচ্ছিন্ন এলাকায় পাঠালে গড় সাড়া প্রদানের সময় প্রায় ২.৫ ঘণ্টা কমে আসে।',
-      'সতর্কতা: এটি সিদ্ধান্ত-সহায়ক অপ্টিমাইজেশন সিমুলেশন — চূড়ান্ত নির্দেশ জেলা প্রশাসন ও দুর্যোগ ব্যবস্থাপনা কমিটির মাধ্যমে অনুমোদিত হতে হবে।',
+      'এটি নির্দিষ্ট সূত্রে সম্পদ বণ্টনের সিমুলেশন; প্রশিক্ষিত AI মডেল বা বাস্তব উদ্ধার দক্ষতার প্রমাণ নয়।',
+      'প্রতিটি সম্পদের মোট বণ্টন ইনপুট বাজেটের সমান। শূন্য বাজেটকে স্বয়ংক্রিয়ভাবে বাড়ানো হয়নি।',
+      'তুলনায় উভয় পদ্ধতির প্রতি দলে একই ৫২০ জনের অনুমান ব্যবহৃত হয়েছে। যাতায়াত, সময় ও প্রকৃত সক্ষমতার তথ্য ছাড়া সাড়া দেওয়ার সময় দেখানো হয়নি।',
+      'ঝুঁকি ও জনসংখ্যার এক্সপোজার ডেমো অনুমান; বাস্তব মাঠপর্যায়ের পরিকল্পনার বিকল্প নয়।',
     ],
   };
 }

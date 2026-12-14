@@ -307,17 +307,15 @@ export function LandingPage() {
   }, [districts, divisionFilter, directorySearch, sortBy, liveByDistrictId]);
 
   const topLiveRainDistrict = useMemo(() => {
-    const arr = liveTelemetry?.districtsLive ?? [];
+    const arr = (liveTelemetry?.districtsLive ?? []).filter(row => row.rain24hMm !== null);
     if (arr.length === 0) return null;
-    return [...arr].sort((a, b) => (b.rain24hMm ?? 0) - (a.rain24hMm ?? 0))[0];
+    return [...arr].sort((a, b) => b.rain24hMm! - a.rain24hMm!)[0];
   }, [liveTelemetry]);
 
   const topLiveDischargeDistrict = useMemo(() => {
-    const arr = liveTelemetry?.districtsLive ?? [];
+    const arr = (liveTelemetry?.districtsLive ?? []).filter(row => row.currentDischargeM3s !== null);
     if (arr.length === 0) return null;
-    return [...arr].sort(
-      (a, b) => (b.currentDischargeM3s ?? 0) - (a.currentDischargeM3s ?? 0)
-    )[0];
+    return [...arr].sort((a, b) => b.currentDischargeM3s! - a.currentDischargeM3s!)[0];
   }, [liveTelemetry]);
 
   const quickCards = [
@@ -361,14 +359,15 @@ export function LandingPage() {
     { left: '91%', top: '28%', delay: '2.0s', size: 'w-2 h-2' },
   ];
 
-  const signalBadge = (signal?: 'Normal' | 'Elevated' | 'High Watch') => {
+  const signalBadge = (signal?: 'Normal' | 'Elevated' | 'High Watch' | 'Unassessed') => {
+    if (!signal || signal === 'Unassessed') return { label: 'তথ্য অপর্যাপ্ত—মূল্যায়িত নয়', cls: 'bg-slate-100 text-slate-700 border-slate-300' };
     if (signal === 'High Watch') {
-      return { label: 'উচ্চ সতর্কতা (লাইভ)', cls: 'bg-red-100 text-red-800 border-red-200' };
+      return { label: 'উচ্চ আপেক্ষিক প্রবাহ (মডেল)', cls: 'bg-red-100 text-red-800 border-red-200' };
     }
     if (signal === 'Elevated') {
-      return { label: 'পানি বাড়ছে (লাইভ)', cls: 'bg-amber-100 text-amber-800 border-amber-200' };
+      return { label: 'বর্ধিত প্রবাহ (মডেল)', cls: 'bg-amber-100 text-amber-800 border-amber-200' };
     }
-    return { label: 'স্বাভাবিক প্রবাহ', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
+    return { label: 'কম আপেক্ষিক প্রবাহ (মডেল)', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
   };
 
   return (
@@ -719,14 +718,14 @@ export function LandingPage() {
                           </div>
                         </div>
                         <div className="p-3 rounded-xl bg-[#F4F8FC] border border-slate-200/70">
-                          <div className="text-slate-600">২৪ ঘণ্টায় বৃষ্টি (লাইভ)</div>
+                          <div className="text-slate-600">গত ২৪ ঘণ্টার মডেল-করা বৃষ্টি</div>
                           <div className="text-base font-bold text-[#102A43] mt-0.5 tabular-nums">
                             {live?.rain24hMm != null
                               ? `${toBnDigits(live.rain24hMm)} মি.মি.`
                               : `${toBnDigits(activeProfile.rainfallMm24h)} মি.মি. (ডেমো)`}
                           </div>
                           <div className="text-[11px] text-slate-500">
-                            ৭২ ঘণ্টা: {toBnDigits(live?.rain72hMm ?? activeProfile.rainfallMm72h)} মি.মি.
+                            ৭২ ঘণ্টা: {toBnDigits(live?.rain72hMm ?? 'তথ্য নেই')} মি.মি.
                           </div>
                         </div>
                         <div className="p-3 rounded-xl bg-[#F0FDF4] border border-emerald-200">
@@ -840,10 +839,10 @@ export function LandingPage() {
         <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-4 text-xs">
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
             <div>
-              <span className="text-slate-500">লাইভ আবহাওয়া ও GloFAS:</span>{' '}
+              <span className="text-slate-500">পাবলিক মডেল-তথ্য:</span>{' '}
               <strong className="text-[#15803D]">
                 {liveTelemetry?.districtsLive?.length
-                  ? `${toBnDigits(liveTelemetry.districtsLive.length)}টি জেলা সংযুক্ত`
+                  ? `আবহাওয়া ${toBnDigits(liveTelemetry.districtsLive.filter(row => row.temperatureC !== null && row.rain24hMm !== null).length)}/৬৪ · নদী ${toBnDigits(liveTelemetry.districtsLive.filter(row => row.currentDischargeM3s !== null).length)}/৬৪ জেলা`
                   : 'সংযুক্ত হচ্ছে...'}
               </strong>
             </div>
@@ -852,12 +851,12 @@ export function LandingPage() {
               <strong className="text-[#087EBD]">
                 {liveTelemetry?.sentinel1Scenes?.[0]?.datetime
                   ? new Date(liveTelemetry.sentinel1Scenes[0].datetime).toLocaleDateString('bn-BD')
-                  : 'সক্রিয় ফিড'}
+                  : 'তথ্য অনুপলব্ধ'}
               </strong>
             </div>
             {topLiveDischargeDistrict && (
               <div>
-                <span className="text-slate-500">সর্বোচ্চ নদীর প্রবাহ (লাইভ):</span>{' '}
+                <span className="text-slate-500">সর্বোচ্চ মডেল-করা নদীর প্রবাহ:</span>{' '}
                 <strong className="text-[#EA580C]">
                   {topLiveDischargeDistrict.nameBn} ({toBnDigits(topLiveDischargeDistrict.currentDischargeM3s ?? 0)} m³/s)
                 </strong>

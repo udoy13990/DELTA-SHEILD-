@@ -14,10 +14,11 @@ export function RescueOptimizerPanel() {
     'lives-first'
   );
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const [result, setResult] = useState<RescueOptimizerResult | null>(null);
 
   const runSimulation = async () => {
-    setLoading(true);
+    setLoading(true); setError(''); setResult(null);
     try {
       const res = await apiRequest<RescueOptimizerResult>('/api/rescue-optimizer/simulate', {
         method: 'POST',
@@ -30,8 +31,8 @@ export function RescueOptimizerPanel() {
         }),
       });
       setResult(res);
-    } catch {
-      // ignore transient error
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'বণ্টনের ফল পাওয়া যায়নি।');
     } finally {
       setLoading(false);
     }
@@ -47,14 +48,14 @@ export function RescueOptimizerPanel() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-[#6D28D9]">
             <Bot className="w-4 h-4" />
-            <span>DELTASHIELD RESCUEOPTIMIZER AI</span>
+            <span>DELTASHIELD RESOURCE ALLOCATION SIMULATION</span>
             <DataIntegrityBadge status="SIMULATION" compact />
           </div>
           <h3 className="text-lg font-bold text-[#102A43] mt-0.5">
-            উদ্ধার ও ত্রাণ বণ্টন অপ্টিমাইজেশন সিমুলেটর (Basic বনাম AI Allocation)
+            উদ্ধার ও ত্রাণ বণ্টন অপ্টিমাইজেশন সিমুলেটর (জনসংখ্যা বনাম সূত্র-ভিত্তিক বণ্টন)
           </h3>
           <p className="text-xs text-slate-600">
-            লাইভ নদীর প্রবাহ ও ঝুঁকি অনুযায়ী উদ্ধারকারী দল, নৌকা, খাদ্য ও মেডিকেল কিট বণ্টনের তুলনামূলক সিদ্ধান্ত-সহায়তা সিমুলেশন
+            উপলব্ধ মডেল-তথ্য ও ডেমো এক্সপোজার অনুমানে উদ্ধারকারী দল, নৌকা, খাদ্য ও মেডিকেল কিট বণ্টনের তুলনামূলক সিদ্ধান্ত-সহায়তা সিমুলেশন
           </p>
         </div>
 
@@ -75,7 +76,7 @@ export function RescueOptimizerPanel() {
           <label className="block font-bold text-[#102A43] mb-1">উদ্ধার দল ({toBnDigits(totalTeams)})</label>
           <input
             type="range"
-            min="10"
+            min="0"
             max="120"
             step="5"
             value={totalTeams}
@@ -87,7 +88,7 @@ export function RescueOptimizerPanel() {
           <label className="block font-bold text-[#102A43] mb-1">উদ্ধার নৌকা ({toBnDigits(totalBoats)})</label>
           <input
             type="range"
-            min="15"
+            min="0"
             max="250"
             step="5"
             value={totalBoats}
@@ -99,7 +100,7 @@ export function RescueOptimizerPanel() {
           <label className="block font-bold text-[#102A43] mb-1">খাদ্য প্যাকেট ({toBnDigits(totalFoodKits)})</label>
           <input
             type="range"
-            min="500"
+            min="0"
             max="15000"
             step="500"
             value={totalFoodKits}
@@ -111,7 +112,7 @@ export function RescueOptimizerPanel() {
           <label className="block font-bold text-[#102A43] mb-1">মেডিকেল কিট ({toBnDigits(totalMedicalKits)})</label>
           <input
             type="range"
-            min="200"
+            min="0"
             max="5000"
             step="100"
             value={totalMedicalKits}
@@ -135,6 +136,7 @@ export function RescueOptimizerPanel() {
         </div>
       </div>
 
+      {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-900">{error}</p>}
       {result && (
         <div className="space-y-4">
           {/* Basic vs AI Comparison */}
@@ -160,7 +162,7 @@ export function RescueOptimizerPanel() {
                 <div className="p-2.5 rounded-xl bg-white border border-slate-200">
                   <div className="text-slate-500">গড় সাড়া সময়</div>
                   <div className="text-base font-extrabold text-[#EA580C]">
-                    {toBnDigits(result.basicAllocation.avgResponseHours)} ঘণ্টা
+                    {result.basicAllocation.avgResponseHours === null ? 'মূল্যায়িত নয়' : toBnDigits(result.basicAllocation.avgResponseHours) + ' ঘণ্টা'}
                   </div>
                 </div>
               </div>
@@ -170,7 +172,7 @@ export function RescueOptimizerPanel() {
               <div className="font-bold text-[#102A43] flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5">
                   <Compass className="w-4 h-4 text-[#15803D]" />
-                  AI ঝুঁকি-ভিত্তিক অপ্টিমাইজড বণ্টন ({result.scenarioLabelBn})
+                  সূত্র-ভিত্তিক ঝুঁকি বণ্টন ({result.scenarioLabelBn})
                 </span>
                 <DataIntegrityBadge status="SIMULATION" compact />
               </div>
@@ -190,7 +192,7 @@ export function RescueOptimizerPanel() {
                 <div className="p-2.5 rounded-xl bg-white border border-emerald-200">
                   <div className="text-slate-500">গড় সাড়া সময়</div>
                   <div className="text-base font-extrabold text-[#15803D]">
-                    {toBnDigits(result.aiOptimizedAllocation.avgResponseHours)} ঘণ্টা
+                    {result.aiOptimizedAllocation.avgResponseHours === null ? 'মূল্যায়িত নয়' : toBnDigits(result.aiOptimizedAllocation.avgResponseHours) + ' ঘণ্টা'}
                   </div>
                 </div>
               </div>
@@ -205,9 +207,9 @@ export function RescueOptimizerPanel() {
                   <th className="py-2.5 px-3">অগ্রাধিকার জেলা</th>
                   <th className="py-2.5 px-3">ঝুঁকি স্কোর</th>
                   <th className="py-2.5 px-3">সাধারণ দল</th>
-                  <th className="py-2.5 px-3">AI দল ও নৌকা</th>
+                  <th className="py-2.5 px-3">ঝুঁকি-ভিত্তিক দল ও নৌকা</th>
                   <th className="py-2.5 px-3">খাদ্য ও মেডিকেল কিট</th>
-                  <th className="py-2.5 px-3 text-right">দক্ষতা বৃদ্ধি</th>
+                  <th className="py-2.5 px-3 text-right">দল বণ্টনের পরিবর্তন</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 tabular-nums">
@@ -229,8 +231,8 @@ export function RescueOptimizerPanel() {
                     <td className="py-2.5 px-3 text-slate-700">
                       {toBnDigits(row.aiFoodKits)} খাদ্য · {toBnDigits(row.aiMedicalKits)} মেডিকেল
                     </td>
-                    <td className="py-2.5 px-3 text-right font-bold text-[#15803D]">
-                      +{toBnDigits(row.estimatedCoverageGainPct)}%
+                    <td className={`py-2.5 px-3 text-right font-bold ${row.estimatedCoverageGainPct < 0 ? 'text-amber-800' : 'text-slate-700'}`}>
+                      {row.estimatedCoverageGainPct > 0 ? '+' : ''}{toBnDigits(row.estimatedCoverageGainPct)}%
                     </td>
                   </tr>
                 ))}

@@ -21,7 +21,6 @@ import { useAuth } from '../context/AuthContext';
 import { useSystem } from '../context/SystemContext';
 import { getDistrictDetails64 } from '../data/districtProfiles64';
 import {
-  buildDemoRiskProfile,
   formatBdt,
   getUpazilasForDistrict,
   toBnDigits,
@@ -104,6 +103,8 @@ export function FarmerPortalPage() {
   const [assessCrop, setAssessCrop] = useState(CROP_OPTIONS[0]);
   const [assessStage, setAssessStage] = useState(STAGE_OPTIONS[1]);
   const [assessPredict, setAssessPredict] = useState<PredictAiForecastResult | null>(null);
+  const [assessmentLoading, setAssessmentLoading] = useState(false);
+  const [assessmentError, setAssessmentError] = useState('');
 
   // Section 3: Crop Image Analysis state
   const [visionCrop, setVisionCrop] = useState(CROP_OPTIONS[0]);
@@ -224,45 +225,30 @@ export function FarmerPortalPage() {
 
   useEffect(() => {
     let cancelled = false;
-    apiRequest<PredictAiForecastResult>(`/api/predict-ai/forecast/${assessDistrictId}`)
-      .then((res) => {
-        if (!cancelled) setAssessPredict(res);
-      })
-      .catch(() => {
-        if (!cancelled) setAssessPredict(null);
-      });
-    return () => {
-      cancelled = true;
-    };
+    const controller = new AbortController();
+    setAssessPredict(null); setAssessmentError(''); setAssessmentLoading(true);
+    apiRequest<PredictAiForecastResult>(`/api/predict-ai/forecast/${assessDistrictId}`, { signal: controller.signal, timeoutMs: 45000 })
+      .then(res => { if (!cancelled) setAssessPredict(res); })
+      .catch(error => { if (!cancelled) setAssessmentError(error instanceof Error ? error.message : 'পূর্বাভাস পাওয়া যায়নি।'); })
+      .finally(() => { if (!cancelled) setAssessmentLoading(false); });
+    return () => { cancelled = true; controller.abort(); };
   }, [assessDistrictId]);
 
-  const assessProfile = useMemo(
-    () =>
-      assessDistrict
-        ? buildDemoRiskProfile(assessDistrict, assessUpazila, '48h')
-        : null,
-    [assessDistrict, assessUpazila]
-  );
+  const assessProfile = useMemo(() => {
+    if (!assessDistrict) return null;
+    const forecast = assessPredict?.districtId === assessDistrictId ? assessPredict : null;
+    const tier = forecast?.horizons[1]?.riskTier;
+    return { tier, colorHex: tier === 'RED' ? '#DC2626' : tier === 'ORANGE' ? '#EA580C' : tier === 'YELLOW' ? '#A16207' : tier === 'GREEN' ? '#087EBD' : '#64748B' };
+  }, [assessDistrict, assessDistrictId, assessPredict]);
 
   const cropStageGuidance = useMemo(() => {
     if (!assessProfile) return null;
-    const isMature = assessStage.includes('পাকা');
-    const highRisk = assessProfile.tier === 'critical' || assessProfile.tier === 'high';
+    const tier = assessProfile.tier;
     return {
-      exposureBn: highRisk
-        ? 'উচ্চ প্লাবন ঝুঁকি (ডেমো ও লাইভ সমন্বয়)'
-        : assessProfile.tier === 'moderate'
-          ? 'মাঝারি জলাবদ্ধতা ঝুঁকি'
-          : 'কম ঝুঁকি / স্বাভাবিক',
-      mainRisksBn: highRisk
-        ? `${assessCrop}-এর ${assessStage} থাকা অবস্থায় ৪৮ ঘণ্টা পানি জমে থাকলে গোড়া পচা ও ফলন ক্ষতির আশঙ্কা রয়েছে।`
-        : `${assessCrop}-এর জন্য স্বাভাবিক পরিচর্যা চলমান রাখা যাবে; তবে অতিবৃষ্টি হলে দ্রুত পানি নিষ্কাশন করুন।`,
-      preparationBn:
-        isMature && highRisk
-          ? 'ফসল ৮০% পেকে গেলে দ্রুত কেটে উঁচু মাচা বা উঠানে শুকানোর ব্যবস্থা করুন।'
-          : 'জমির আইল মেরামত করুন, অতিরিক্ত পানি বের হওয়ার নালা পরিষ্কার রাখুন এবং বীজতলা উঁচু জমিতে রাখুন।',
-      recoveryBn:
-        'পানি নেমে যাওয়ার পর পলি ধুয়ে গেলে সুষম সার ও পটাশ প্রয়োগ করুন এবং নাবী জাতের চারা রোপণের জন্য উপজেলা কৃষি অফিসের সহায়তা নিন।',
+      exposureBn: !tier ? 'তথ্য অপর্যাপ্ত—ঝুঁকি মূল্যায়িত নয়' : tier === 'RED' || tier === 'ORANGE' ? 'বর্ধিত নদী-প্রবাহ নজরদারি (পরীক্ষামূলক)' : 'নদী-প্রবাহ সূচক কম; ফসল নিরাপদ থাকার নিশ্চয়তা নয়',
+      mainRisksBn: !tier ? 'বর্তমান ইনপুট ছাড়া স্থানীয় ফসলের ঝুঁকি অনুমান করা হয়নি।' : `${assessCrop}-এর ${assessStage} পর্যায়ের ক্ষতি এই জেলা-স্তরের নদীর মডেল দিয়ে নিশ্চিত করা যায় না। জমির উচ্চতা, পানির গভীরতা ও মাঠপর্যায়ের তথ্য প্রয়োজন।`,
+      preparationBn: 'স্থানীয় কৃষি কর্মকর্তা ও সরকারি পূর্বাভাসের তথ্য মিলিয়ে প্রস্তুতি নিন। এই সূচক একা ফসল কাটা, সার বা ওষুধ ব্যবহারের সিদ্ধান্ত দেয় না।',
+      recoveryBn: 'পানি নেমে যাওয়ার পর জমির প্রকৃত অবস্থা ও ফসলের লক্ষণ দেখে উপজেলা কৃষি কর্মকর্তার পরামর্শ নিন।',
     };
   }, [assessProfile, assessCrop, assessStage]);
 
@@ -975,6 +961,8 @@ export function FarmerPortalPage() {
                 </span>
               </div>
 
+              {assessmentLoading && <p role="status" className="text-xs text-slate-600">সাম্প্রতিক ইনপুট যাচাই হচ্ছে…</p>}
+              {assessmentError && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{assessmentError}</p>}
               {assessLive && (
                 <div className="grid grid-cols-3 gap-3 text-xs">
                   <div className="p-3 rounded-xl bg-[#F4F8FC] border border-slate-200">
@@ -998,11 +986,11 @@ export function FarmerPortalPage() {
                 </div>
               )}
 
-              {assessPredict && (
+              {!assessmentLoading && assessPredict?.districtId === assessDistrictId && (
                 <div className="p-3.5 rounded-xl bg-[#F8FBFF] border border-sky-200 space-y-2 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-[#087EBD]">
-                      Predict AI (২৪/৪৮/৭২ ঘণ্টা ফসল সুরক্ষা পূর্বাভাস)
+                      Predict AI: পরীক্ষামূলক জেলা-স্তরের দৈনিক নদীর প্রবাহ
                     </span>
                     <DataIntegrityBadge status="MODEL OUTPUT" compact />
                   </div>

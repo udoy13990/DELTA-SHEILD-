@@ -1,9 +1,8 @@
-import type {
-  ClimateHealthReport,
-  DataSourceHealth,
-  DistrictRecord,
-} from '../src/types';
+import type { ClimateHealthReport, DataSourceHealth, DistrictRecord, PredictionSource } from '../src/types';
 import { getLiveTelemetrySummary } from './liveTelemetry';
+import { dateOffset, finite, utcDate } from './predictionMath';
+import { getSatelliteBackendHealth } from './satelliteBackend';
+import { getLastEvaluation, MODEL_ARCHITECTURE, MODEL_VERSION } from './modelMetadata';
 
 export interface AlignedClimateSeriesRow {
   date: string;
@@ -12,238 +11,156 @@ export interface AlignedClimateSeriesRow {
   windKmh: number | null;
   dischargeM3s: number | null;
 }
-
 export interface DistrictClimateDataset {
   districtId: string;
   fetchedAt: string;
+  mode: 'live' | 'demo';
+  originDate: string;
   era5Status: 'REAL' | 'UNAVAILABLE';
   glofasStatus: 'REAL' | 'UNAVAILABLE';
   gfsStatus: 'REAL' | 'UNAVAILABLE';
+  sources: PredictionSource[];
+  archivedForecastRain?: Record<string, Array<number | null>>;
   historyRows: AlignedClimateSeriesRow[];
-  forecastRows: Array<{
-    date: string;
-    gfsRainMm: number;
-    glofasMeanM3s: number | null;
-    glofasMaxM3s: number | null;
-    tempMaxC: number | null;
-  }>;
+  forecastRows: Array<{ date: string; gfsRainMm: number | null; glofasMeanM3s: number | null; glofasMaxM3s: number | null; tempMaxC: number | null }>;
   missingDaysCount: number;
 }
-
 const HEALTH_CACHE_TTL_MS = 5 * 60 * 1000;
 const DATASET_CACHE_TTL_MS = 20 * 60 * 1000;
-
 let cachedHealth: { expiresAt: number; data: ClimateHealthReport } | null = null;
 const datasetCache = new Map<string, { expiresAt: number; data: DistrictClimateDataset }>();
+const datasetRequests = new Map<string, Promise<DistrictClimateDataset>>();
+function isoDateOffset(offset: number) { return dateOffset(utcDate(), offset); }
 
-function isoDateOffset(daysOffset: number): string {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() + daysOffset);
-  return d.toISOString().slice(0, 10);
-}
-
-async function timedFetchJson<T>(
-  url: string,
-  timeoutMs = 6500
-): Promise<{ ok: boolean; latencyMs: number; data: T | null; error?: string }> {
+async function timedFetchJson<T>(url: string, timeoutMs = 10000): Promise<{ ok: boolean; latencyMs: number; data: T | null; error?: string }> {
   const start = Date.now();
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
-    const latencyMs = Date.now() - start;
-    if (!res.ok) {
-      return { ok: false, latencyMs, data: null, error: `HTTP ${res.status}` };
+  let error = 'Source unavailable';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+      if (response.ok) return { ok: true, latencyMs: Date.now() - start, data: await response.json() as T };
+      error = `HTTP ${response.status}`;
+      if (response.status !== 429 && response.status < 500) break;
+    } catch (failure) {
+      const cause = failure instanceof Error ? failure.cause as { code?: unknown } | undefined : undefined;
+      error = typeof cause?.code === 'string' ? cause.code : failure instanceof Error ? failure.name : 'Network error';
     }
-    const data = (await res.json()) as T;
-    return { ok: true, latencyMs, data };
-  } catch (err) {
-    return {
-      ok: false,
-      latencyMs: Date.now() - start,
-      data: null,
-      error: err instanceof Error ? err.message : 'Network error',
-    };
+    if (!attempt) await new Promise(resolve => setTimeout(resolve, 250));
   }
+  return { ok: false, latencyMs: Date.now() - start, data: null, error };
+}
+interface DailyResponse { hourly?: { time?: string[]; [key: string]: unknown }; daily?: { time?: string[]; [key: string]: unknown } }
+type Era5Response = DailyResponse;
+type GfsResponse = DailyResponse;
+function normalizeClimateResponse(response: { ok: boolean; data: DailyResponse | null; error?: string }, hourly = false) {
+  const block = hourly ? response.data?.hourly : response.data?.daily;
+  const times = block?.time;
+  const valid = Array.isArray(times) && times.length > 0 && times.every(time => typeof time === 'string' && (hourly ? /^\d{4}-\d{2}-\d{2}T\d{2}:00$/ : /^\d{4}-\d{2}-\d{2}$/).test(time) && Number.isFinite(Date.parse(hourly ? time + 'Z' : time)));
+  if (!valid) { response.data = null; response.ok = false; response.error ??= 'Invalid or empty source time axis'; }
+}
+function values(data: DailyResponse | null, key: string): Array<number | null> {
+  const raw = data?.daily?.[key];
+  return Array.isArray(raw) ? raw.map(value => finite(value) && value >= 0 ? value : null) : [];
+}
+function sourceRecord(id: string, name: string, kind: PredictionSource['kind'], response: Awaited<ReturnType<typeof timedFetchJson<DailyResponse>>>, field: string, required = 1): PredictionSource {
+  const dates = response.data?.daily?.time ?? [];
+  const valid = values(response.data, field).slice(0, dates.length).filter(finite).length;
+  const available = response.ok && valid >= required;
+  return { id, name, kind, status: available ? 'REAL' : 'UNAVAILABLE', fetchedAt: new Date().toISOString(),
+    latencyMs: response.latencyMs, coverageStart: dates[0] ?? null, coverageEnd: dates.at(-1) ?? null,
+    missingValues: Math.max(0, dates.length - valid), error: available ? null : response.error ?? 'Insufficient valid values' };
 }
 
-interface Era5Response {
-  daily?: {
-    time?: string[];
-    precipitation_sum?: Array<number | null>;
-    temperature_2m_mean?: Array<number | null>;
-    wind_speed_10m_max?: Array<number | null>;
-  };
+export function createDemoClimateDataset(district: DistrictRecord, today = utcDate()): DistrictClimateDataset {
+  const originDate = dateOffset(today, -1);
+  const historyRows = Array.from({ length: 1095 }, (_, index) => {
+    const rain = Math.max(0, 8 + 10 * Math.sin(index / 13) + 7 * Math.sin(index / 47));
+    return { date: dateOffset(originDate, index - 1094), precipitationMm: rain,
+      dischargeM3s: 140 + 70 * Math.sin(index / 47) + rain * 3, temperatureC: null, windKmh: null };
+  });
+  return { districtId: district.id, mode: 'demo', originDate, fetchedAt: new Date().toISOString(),
+    era5Status: 'UNAVAILABLE', glofasStatus: 'UNAVAILABLE', gfsStatus: 'UNAVAILABLE', missingDaysCount: 0,
+    sources: [{ id: 'synthetic-demo', name: 'Deterministic synthetic demonstration', kind: 'synthetic', status: 'DEMO', fetchedAt: new Date().toISOString(), latencyMs: null, coverageStart: historyRows[0].date, coverageEnd: originDate, missingValues: 0, error: null }],
+    historyRows, forecastRows: [1, 2, 3].map(day => ({ date: dateOffset(originDate, day), gfsRainMm: 12, glofasMeanM3s: null, glofasMaxM3s: null, tempMaxC: null })) };
 }
 
-interface GfsResponse {
-  daily?: {
-    time?: string[];
-    precipitation_sum?: Array<number | null>;
-    temperature_2m_max?: Array<number | null>;
-    wind_speed_10m_max?: Array<number | null>;
-  };
-}
-
-interface GlofasRangeResponse {
-  daily?: {
-    time?: string[];
-    river_discharge?: Array<number | null>;
-    river_discharge_mean?: Array<number | null>;
-    river_discharge_max?: Array<number | null>;
-  };
-}
-
-export async function fetchDistrictClimateDataset(
-  district: DistrictRecord
-): Promise<DistrictClimateDataset> {
-  const cached = datasetCache.get(district.id);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.data;
-  }
-
-  // ERA5 Reanalysis lags ~6 days; cover 126 days back to 6 days ago, and bridge last 7 days via Forecast/GFS past_days=7
-  const eraStart = isoDateOffset(-126);
-  const eraEnd = isoDateOffset(-6);
-  const floodStart = isoDateOffset(-126);
-  const floodEnd = isoDateOffset(6);
-
-  const eraUrl =
-    `https://archive-api.open-meteo.com/v1/archive?latitude=${district.lat}&longitude=${district.lng}` +
-    `&start_date=${eraStart}&end_date=${eraEnd}&daily=precipitation_sum,temperature_2m_mean,wind_speed_10m_max&timezone=Asia/Dhaka`;
-
-  const gfsUrl =
-    `https://api.open-meteo.com/v1/gfs?latitude=${district.lat}&longitude=${district.lng}` +
-    `&daily=precipitation_sum,temperature_2m_max,wind_speed_10m_max&past_days=7&forecast_days=7&timezone=Asia/Dhaka`;
-
-  const glofasUrl =
-    `https://flood-api.open-meteo.com/v1/flood?latitude=${district.lat}&longitude=${district.lng}` +
-    `&start_date=${floodStart}&end_date=${floodEnd}&daily=river_discharge,river_discharge_mean,river_discharge_max`;
-
-  const [eraRes, gfsRes, glofasRes] = await Promise.all([
-    timedFetchJson<Era5Response>(eraUrl),
-    timedFetchJson<GfsResponse>(gfsUrl),
-    timedFetchJson<GlofasRangeResponse>(glofasUrl),
+async function loadDistrictDataset(district: DistrictRecord): Promise<DistrictClimateDataset> {
+  const today = utcDate(), originDate = dateOffset(today, -1), start = dateOffset(today, -1095);
+  const location = `latitude=${district.lat}&longitude=${district.lng}`;
+  // Explicit ERA5 selection; all training/forecast daily intervals use UTC.
+  const [era, gfs, flood, forecastArchive] = await Promise.all([
+    timedFetchJson<DailyResponse>(`https://archive-api.open-meteo.com/v1/archive?${location}&start_date=${start}&end_date=${dateOffset(today, -6)}&daily=precipitation_sum,temperature_2m_mean,wind_speed_10m_max&models=era5&timezone=GMT`),
+    timedFetchJson<DailyResponse>(`https://api.open-meteo.com/v1/forecast?models=gfs_global&${location}&daily=precipitation_sum,temperature_2m_max,wind_speed_10m_max&past_days=7&forecast_days=4&timezone=GMT`),
+    timedFetchJson<DailyResponse>(`https://flood-api.open-meteo.com/v1/flood?${location}&start_date=${start}&end_date=${dateOffset(today, 3)}&daily=river_discharge,river_discharge_mean,river_discharge_max&timezone=GMT`),
+    timedFetchJson<DailyResponse>(`https://previous-runs-api.open-meteo.com/v1/forecast?${location}&start_date=${dateOffset(start, Math.floor(1095 * .6) - 3)}&end_date=${originDate}&hourly=precipitation_previous_day1,precipitation_previous_day2,precipitation_previous_day3&models=gfs_global&timezone=GMT`),
   ]);
-
-  const weatherByDate = new Map<
-    string,
-    { rain: number | null; temp: number | null; wind: number | null }
-  >();
-
-  if (eraRes.data?.daily?.time) {
-    const times = eraRes.data.daily.time;
-    const rains = eraRes.data.daily.precipitation_sum ?? [];
-    const temps = eraRes.data.daily.temperature_2m_mean ?? [];
-    const winds = eraRes.data.daily.wind_speed_10m_max ?? [];
-    times.forEach((date, i) => {
-      weatherByDate.set(date, {
-        rain: typeof rains[i] === 'number' ? rains[i] : null,
-        temp: typeof temps[i] === 'number' ? temps[i] : null,
-        wind: typeof winds[i] === 'number' ? winds[i] : null,
-      });
+  for (const response of [era, gfs, flood]) normalizeClimateResponse(response);
+  normalizeClimateResponse(forecastArchive, true);
+  const weather = new Map<string, { rain: number | null; temp: number | null; wind: number | null }>();
+  for (const response of [era, gfs]) {
+    const rains = values(response.data, 'precipitation_sum');
+    const temperatures = response.data?.daily?.[response === era ? 'temperature_2m_mean' : 'temperature_2m_max'];
+    const winds = values(response.data, 'wind_speed_10m_max');
+    (response.data?.daily?.time ?? []).forEach((date, index) => {
+      if (date > originDate) return;
+      const prior = weather.get(date);
+      const temp = Array.isArray(temperatures) && finite(temperatures[index]) ? temperatures[index] : null;
+      weather.set(date, { rain: prior?.rain ?? rains[index] ?? null, temp: prior?.temp ?? temp, wind: prior?.wind ?? winds[index] ?? null });
     });
   }
-
-  const todayStr = isoDateOffset(0);
-  const forecastRows: DistrictClimateDataset['forecastRows'] = [];
-
-  if (gfsRes.data?.daily?.time) {
-    const times = gfsRes.data.daily.time;
-    const rains = gfsRes.data.daily.precipitation_sum ?? [];
-    const temps = gfsRes.data.daily.temperature_2m_max ?? [];
-    const winds = gfsRes.data.daily.wind_speed_10m_max ?? [];
-
-    times.forEach((date, i) => {
-      const r = typeof rains[i] === 'number' ? rains[i] : null;
-      const t = typeof temps[i] === 'number' ? temps[i] : null;
-      const w = typeof winds[i] === 'number' ? winds[i] : null;
-      if (date <= todayStr) {
-        const existing = weatherByDate.get(date);
-        weatherByDate.set(date, {
-          rain: existing?.rain ?? r,
-          temp: existing?.temp ?? t,
-          wind: existing?.wind ?? w,
-        });
-      } else {
-        forecastRows.push({
-          date,
-          gfsRainMm: r ?? 0,
-          glofasMeanM3s: null,
-          glofasMaxM3s: null,
-          tempMaxC: t,
-        });
-      }
-    });
-  }
-
-  const dischargeByDate = new Map<
-    string,
-    { disch: number | null; mean: number | null; max: number | null }
-  >();
-
-  if (glofasRes.data?.daily?.time) {
-    const times = glofasRes.data.daily.time;
-    const dArr = glofasRes.data.daily.river_discharge ?? [];
-    const mArr = glofasRes.data.daily.river_discharge_mean ?? [];
-    const xArr = glofasRes.data.daily.river_discharge_max ?? [];
-    times.forEach((date, i) => {
-      dischargeByDate.set(date, {
-        disch: typeof dArr[i] === 'number' ? dArr[i] : null,
-        mean: typeof mArr[i] === 'number' ? mArr[i] : null,
-        max: typeof xArr[i] === 'number' ? xArr[i] : null,
-      });
-    });
-  }
-
-  // Enrich forecastRows with GloFAS ensemble mean/max
-  for (const fr of forecastRows) {
-    const gd = dischargeByDate.get(fr.date);
-    if (gd) {
-      fr.glofasMeanM3s = gd.mean ?? gd.disch;
-      fr.glofasMaxM3s = gd.max ?? gd.disch;
-    }
-  }
-
-  const allHistoryDates = Array.from(
-    new Set([
-      ...Array.from(weatherByDate.keys()).filter((d) => d <= todayStr),
-      ...Array.from(dischargeByDate.keys()).filter((d) => d <= todayStr),
-    ])
-  ).sort();
-
-  let missingDaysCount = 0;
-  const historyRows: AlignedClimateSeriesRow[] = allHistoryDates.map((date) => {
-    const w = weatherByDate.get(date);
-    const f = dischargeByDate.get(date);
-    if (w?.rain === null || w?.rain === undefined || f?.disch === null || f?.disch === undefined) {
-      missingDaysCount += 1;
-    }
-    return {
-      date,
-      precipitationMm: w?.rain ?? null,
-      temperatureC: w?.temp ?? null,
-      windKmh: w?.wind ?? null,
-      dischargeM3s: f?.disch ?? null,
-    };
+  const discharge = new Map<string, { flow: number | null; mean: number | null; max: number | null }>();
+  const flows = values(flood.data, 'river_discharge'), means = values(flood.data, 'river_discharge_mean'), maxima = values(flood.data, 'river_discharge_max');
+  (flood.data?.daily?.time ?? []).forEach((date, index) => discharge.set(date, { flow: flows[index] ?? null, mean: means[index] ?? null, max: maxima[index] ?? null }));
+  // Materialize every expected day. Entire missing dates must not disappear.
+  const historyRows = Array.from({ length: 1095 }, (_, index) => {
+    const date = dateOffset(start, index), w = weather.get(date);
+    return { date, precipitationMm: w?.rain ?? null, temperatureC: w?.temp ?? null, windKmh: w?.wind ?? null, dischargeM3s: discharge.get(date)?.flow ?? null };
   });
-
-  const dataset: DistrictClimateDataset = {
-    districtId: district.id,
-    fetchedAt: new Date().toISOString(),
-    era5Status: eraRes.ok && (eraRes.data?.daily?.time?.length ?? 0) > 20 ? 'REAL' : 'UNAVAILABLE',
-    glofasStatus:
-      glofasRes.ok && (glofasRes.data?.daily?.time?.length ?? 0) > 20 ? 'REAL' : 'UNAVAILABLE',
-    gfsStatus: gfsRes.ok && (gfsRes.data?.daily?.time?.length ?? 0) > 0 ? 'REAL' : 'UNAVAILABLE',
-    historyRows,
-    forecastRows,
-    missingDaysCount,
-  };
-
-  datasetCache.set(district.id, {
-    expiresAt: Date.now() + DATASET_CACHE_TTL_MS,
-    data: dataset,
+  const futureRain = new Map<string, number | null>();
+  const rain = values(gfs.data, 'precipitation_sum');
+  (gfs.data?.daily?.time ?? []).forEach((date, index) => futureRain.set(date, rain[index] ?? null));
+  const archivedForecastRain: Record<string, Array<number | null>> = {};
+  const hourly = forecastArchive.data?.hourly;
+  const hourlyTimes = hourly?.time ?? [];
+  const archiveDays = new Map<string, Array<Array<number | null>>>();
+  const archiveHours = new Map<string, Set<string>>();
+  hourlyTimes.forEach((time, index) => {
+    const date = time.slice(0, 10), day = archiveDays.get(date) ?? [[], [], []];
+    for (let horizon = 1; horizon <= 3; horizon++) {
+      const values = hourly?.[`precipitation_previous_day${horizon}`];
+      const value = Array.isArray(values) ? values[index] : null;
+      day[horizon - 1].push(finite(value) && value >= 0 ? value : null);
+    }
+    archiveDays.set(date, day);
+    const hours = archiveHours.get(date) ?? new Set<string>(); hours.add(time); archiveHours.set(date, hours);
   });
-
-  return dataset;
+  for (const [date, day] of archiveDays) archivedForecastRain[date] = day.map(hours => hours.length === 24 && archiveHours.get(date)?.size === 24 && hours.every(finite) ? hours.reduce<number>((sum, value) => sum + value!, 0) : null);
+  const archiveDates = Object.keys(archivedForecastRain).sort();
+  const validArchiveDays = Object.values(archivedForecastRain).filter(day => day.every(finite)).length;
+  const sources: PredictionSource[] = [sourceRecord('era5', 'Copernicus ERA5 via Open-Meteo (reanalysis)', 'reanalysis', era, 'precipitation_sum', 180),
+    sourceRecord('glofas', 'GloFAS via Open-Meteo (modeled discharge)', 'modeled-hydrology', flood, 'river_discharge', 180),
+    sourceRecord('gfs', 'NOAA GFS via Open-Meteo (forecast)', 'forecast', gfs, 'precipitation_sum', 3),
+    { id: 'gfs-archive', name: 'Archived GFS fixed-lead forecasts via Open-Meteo', kind: 'forecast-archive', status: forecastArchive.ok && validArchiveDays >= 180 ? 'REAL' : 'UNAVAILABLE', fetchedAt: new Date().toISOString(), latencyMs: forecastArchive.latencyMs,
+      coverageStart: archiveDates[0] ?? null, coverageEnd: archiveDates.at(-1) ?? null, missingValues: Math.max(0, archiveDates.length - validArchiveDays), error: forecastArchive.ok && validArchiveDays >= 180 ? null : forecastArchive.error ?? 'Insufficient complete forecast-archive days' }];
+  const forecastRows = [1, 2, 3].map(day => { const date = dateOffset(originDate, day), d = discharge.get(date); return { date, gfsRainMm: futureRain.get(date) ?? null, glofasMeanM3s: d?.mean ?? null, glofasMaxM3s: d?.max ?? null, tempMaxC: null }; });
+  if (forecastRows.some(row => row.gfsRainMm === null)) { sources[2].status = 'UNAVAILABLE'; sources[2].error ??= 'Incomplete three-day rainfall forecast'; }
+  return { districtId: district.id, mode: 'live', originDate, fetchedAt: new Date().toISOString(),
+    era5Status: sources[0].status === 'REAL' ? 'REAL' : 'UNAVAILABLE', glofasStatus: sources[1].status === 'REAL' ? 'REAL' : 'UNAVAILABLE', gfsStatus: sources[2].status === 'REAL' ? 'REAL' : 'UNAVAILABLE', sources,
+    archivedForecastRain, historyRows, missingDaysCount: historyRows.filter(row => row.precipitationMm === null || row.dischargeM3s === null).length,
+    forecastRows };
+}
+export async function fetchDistrictClimateDataset(district: DistrictRecord): Promise<DistrictClimateDataset> {
+  const cached = datasetCache.get(district.id);
+  if (cached && cached.expiresAt > Date.now() && cached.data.originDate === isoDateOffset(-1)) return cached.data;
+  const pending = datasetRequests.get(district.id);
+  if (pending) return pending;
+  const request = loadDistrictDataset(district).then(data => {
+    const healthy = data.sources.every(source => source.status === 'REAL');
+    datasetCache.set(district.id, { data, expiresAt: Date.now() + (healthy ? DATASET_CACHE_TTL_MS : 60000) });
+    return data;
+  }).finally(() => datasetRequests.delete(district.id));
+  datasetRequests.set(district.id, request);
+  return request;
 }
 
 export async function getClimateHealthReport(force = false): Promise<ClimateHealthReport> {
@@ -255,27 +172,28 @@ export async function getClimateHealthReport(force = false): Promise<ClimateHeal
   const eraTestStart = isoDateOffset(-14);
   const eraTestEnd = isoDateOffset(-7);
 
-  const [telemetry, eraProbe, gfsProbe, owmProbe] = await Promise.all([
-    getLiveTelemetrySummary(false).catch(() => null),
+  const [telemetry, eraProbe, gfsProbe, owmProbe, satelliteHealth] = await Promise.all([
+    getLiveTelemetrySummary(force).catch(() => null),
     timedFetchJson<Era5Response>(
-      `https://archive-api.open-meteo.com/v1/archive?latitude=25.0658&longitude=91.395&start_date=${eraTestStart}&end_date=${eraTestEnd}&daily=precipitation_sum&timezone=Asia/Dhaka`
+      `https://archive-api.open-meteo.com/v1/archive?latitude=25.0658&longitude=91.395&start_date=${eraTestStart}&end_date=${eraTestEnd}&daily=precipitation_sum&models=era5&timezone=GMT`
     ),
     timedFetchJson<GfsResponse>(
-      `https://api.open-meteo.com/v1/gfs?latitude=25.0658&longitude=91.395&daily=precipitation_sum&forecast_days=3&timezone=Asia/Dhaka`
+      `https://api.open-meteo.com/v1/forecast?models=gfs_global&latitude=25.0658&longitude=91.395&daily=precipitation_sum&forecast_days=3&timezone=GMT`
     ),
     process.env.OPENWEATHERMAP_API_KEY?.trim()
       ? timedFetchJson<Record<string, unknown>>(
           `https://api.openweathermap.org/data/2.5/weather?lat=23.81&lon=90.41&appid=${process.env.OPENWEATHERMAP_API_KEY.trim()}`
         )
       : Promise.resolve({ ok: false, latencyMs: 0, data: null, error: 'Key not configured' }),
+    getSatelliteBackendHealth(),
   ]);
 
+  eraProbe.ok = eraProbe.ok && values(eraProbe.data, 'precipitation_sum').some(finite);
+  gfsProbe.ok = gfsProbe.ok && values(gfsProbe.data, 'precipitation_sum').some(finite);
   const owmConfigured = Boolean(process.env.OPENWEATHERMAP_API_KEY?.trim());
-  const cdsConfigured = Boolean(process.env.CDS_API_KEY?.trim());
-  const geeConfigured = Boolean(
-    process.env.GEE_SERVICE_ACCOUNT_EMAIL?.trim() && process.env.GEE_PRIVATE_KEY_JSON?.trim()
-  );
 
+  const latestDataset = [...datasetCache.values()].filter(entry => entry.expiresAt > Date.now()).sort((a, b) => Date.parse(b.data.fetchedAt) - Date.parse(a.data.fetchedAt))[0]?.data;
+  const archiveSource = latestDataset?.sources.find(source => source.id === 'gfs-archive');
   const sources: DataSourceHealth[] = [
     {
       id: 'open-meteo-weather',
@@ -285,10 +203,10 @@ export async function getClimateHealthReport(force = false): Promise<ClimateHeal
       status: telemetry?.openWeatherAvailable ? 'REAL' : 'UNAVAILABLE',
       configured: true,
       connected: Boolean(telemetry?.openWeatherAvailable),
-      latencyMs: telemetry ? 420 : null,
+      latencyMs: telemetry?.sourceHealth?.weather?.latencyMs ?? null,
       lastUpdated: telemetry?.fetchedAt ?? now,
       details: telemetry?.openWeatherAvailable
-        ? `${telemetry.districtsLive.length}/64 districts active (temp, rain, wind, DEM)`
+        ? `${telemetry.districtsLive.filter(d => d.temperatureC !== null && d.rain24hMm !== null).length}/64 district model points have valid weather; these are not station observations`
         : 'Feed unreachable or timed out',
     },
     {
@@ -299,10 +217,10 @@ export async function getClimateHealthReport(force = false): Promise<ClimateHeal
       status: telemetry?.openFloodAvailable ? 'REAL' : 'UNAVAILABLE',
       configured: true,
       connected: Boolean(telemetry?.openFloodAvailable),
-      latencyMs: telemetry ? 490 : null,
+      latencyMs: telemetry?.sourceHealth?.glofas?.latencyMs ?? null,
       lastUpdated: telemetry?.fetchedAt ?? now,
       details: telemetry?.openFloodAvailable
-        ? 'Real river discharge & 7-day ensemble forecast across 64 stations'
+        ? 'Modeled river discharge at district grid points; reference is the preceding 30 days, not an ensemble mean'
         : 'GloFAS endpoint unreachable',
     },
     {
@@ -316,7 +234,7 @@ export async function getClimateHealthReport(force = false): Promise<ClimateHeal
       latencyMs: eraProbe.latencyMs,
       lastUpdated: now,
       details: eraProbe.ok
-        ? '120-day daily ERA5 historical precipitation & temperature active'
+        ? 'ERA5 precipitation probe returned valid values; each forecast validates its full dataset separately'
         : `ERA5 check failed: ${eraProbe.error ?? 'error'}`,
     },
     {
@@ -330,7 +248,7 @@ export async function getClimateHealthReport(force = false): Promise<ClimateHeal
       latencyMs: gfsProbe.latencyMs,
       lastUpdated: now,
       details: gfsProbe.ok
-        ? 'Real 7-day NOAA GFS numerical rainfall & wind forecast'
+        ? 'GFS precipitation probe returned valid values; forecast provenance is reported per prediction'
         : `NOAA GFS failed: ${gfsProbe.error ?? 'error'}`,
     },
     {
@@ -341,7 +259,7 @@ export async function getClimateHealthReport(force = false): Promise<ClimateHeal
       status: (telemetry?.sentinel1Scenes?.length ?? 0) > 0 ? 'REAL' : 'UNAVAILABLE',
       configured: true,
       connected: (telemetry?.sentinel1Scenes?.length ?? 0) > 0,
-      latencyMs: telemetry ? 510 : null,
+      latencyMs: telemetry?.sourceHealth?.sentinel1?.latencyMs ?? null,
       lastUpdated: telemetry?.fetchedAt ?? now,
       details:
         (telemetry?.sentinel1Scenes?.length ?? 0) > 0
@@ -356,7 +274,7 @@ export async function getClimateHealthReport(force = false): Promise<ClimateHeal
       status: (telemetry?.sentinel2Scenes?.length ?? 0) > 0 ? 'REAL' : 'UNAVAILABLE',
       configured: true,
       connected: (telemetry?.sentinel2Scenes?.length ?? 0) > 0,
-      latencyMs: telemetry ? 480 : null,
+      latencyMs: telemetry?.sourceHealth?.sentinel2?.latencyMs ?? null,
       lastUpdated: telemetry?.fetchedAt ?? now,
       details:
         (telemetry?.sentinel2Scenes?.length ?? 0) > 0
@@ -368,10 +286,10 @@ export async function getClimateHealthReport(force = false): Promise<ClimateHeal
       name: 'NASA EONET Global Hazard Feed',
       nameBn: 'নাসা EONET বৈশ্বিক দুর্যোগ ফিড',
       category: 'Disasters',
-      status: (telemetry?.eonetFloodEvents?.length ?? 0) > 0 ? 'REAL' : 'UNAVAILABLE',
+      status: telemetry?.eonetAvailable ? 'REAL' : 'UNAVAILABLE',
       configured: true,
-      connected: (telemetry?.eonetFloodEvents?.length ?? 0) > 0,
-      latencyMs: telemetry ? 430 : null,
+      connected: Boolean(telemetry?.eonetAvailable),
+      latencyMs: telemetry?.sourceHealth?.eonet?.latencyMs ?? null,
       lastUpdated: telemetry?.fetchedAt ?? now,
       details: `${telemetry?.eonetFloodEvents?.length ?? 0} open flood/storm hazard events`,
     },
@@ -393,20 +311,23 @@ export async function getClimateHealthReport(force = false): Promise<ClimateHeal
       optionalEnvVar: 'OPENWEATHERMAP_API_KEY',
     },
     {
+      id: 'gfs-forecast-archive', name: 'Archived GFS fixed-lead rainfall forecasts', nameBn: 'GFS-এর সংরক্ষিত পূর্বাভাস (মূল্যায়নের জন্য)', category: 'Forecast',
+      status: archiveSource?.status === 'REAL' ? 'REAL' : 'UNAVAILABLE', configured: true, connected: archiveSource?.status === 'REAL',
+      latencyMs: archiveSource?.latencyMs ?? null, lastUpdated: archiveSource?.fetchedAt ?? now,
+      details: archiveSource ? `${latestDataset!.districtId}: ${archiveSource.coverageStart} to ${archiveSource.coverageEnd}; ${archiveSource.error ?? 'complete archive values validated'}` : 'Not yet checked: each district forecast validates its archive before publishing evaluation scores.',
+    },
+    {
       id: 'gee-cds-optional',
       name: 'Google Earth Engine / Copernicus CDS Pixel Mask',
       nameBn: 'গুগল আর্থ ইঞ্জিন / CDS (ঐচ্ছিক পিক্সেল মাস্ক)',
       category: 'Satellite',
-      status: geeConfigured || cdsConfigured ? 'REAL' : 'UNAVAILABLE',
-      configured: geeConfigured || cdsConfigured,
-      connected: geeConfigured || cdsConfigured,
-      latencyMs: null,
+      status: satelliteHealth.connected ? 'REAL' : 'UNAVAILABLE',
+      configured: satelliteHealth.configured,
+      connected: satelliteHealth.connected,
+      latencyMs: satelliteHealth.latencyMs,
       lastUpdated: now,
-      details:
-        geeConfigured || cdsConfigured
-          ? 'Enterprise credentials present'
-          : 'Not configured — STAC metadata is REAL; flood polygons run in DEMO reference mode',
-      optionalEnvVar: 'GEE_SERVICE_ACCOUNT_EMAIL / CDS_API_KEY',
+      details: satelliteHealth.note + '; reference map/exposure layers remain DEMO until an actual processing result is published.',
+      optionalEnvVar: 'FASTAPI_BACKEND_URL',
     },
   ];
 
@@ -417,20 +338,20 @@ export async function getClimateHealthReport(force = false): Promise<ClimateHeal
   const missingDataRatePct =
     (telemetry?.districtsLive?.length ?? 0) > 0
       ? Number(((nullWeatherCount / telemetry!.districtsLive.length) * 100).toFixed(1))
-      : 0;
+      : null;
 
   const report: ClimateHealthReport = {
     checkedAt: now,
-    activeMode: geeConfigured ? 'LIVE' : 'DEMO',
+    activeMode: 'DEMO',
     totalSources: sources.length,
     connectedCount,
     missingDataRatePct,
     sources,
     modelStatus: {
-      version: 'PredictAI-ARX-v2.1',
-      architecture: 'Recurrent-Memory Hydrological ARX Ridge Regression (70/15/15 Temporal Split)',
-      splitSummary: '70% Train / 15% Validation (λ tuned) / 15% Unseen Holdout Test',
-      lastEvaluatedAt: now,
+      version: MODEL_VERSION,
+      architecture: MODEL_ARCHITECTURE,
+      splitSummary: '60% Train / 15% Validation / 10% Calibration / 15% Test; fixed-lead archived-weather hindcast',
+      lastEvaluatedAt: getLastEvaluation(),
     },
   };
 

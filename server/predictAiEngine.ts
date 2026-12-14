@@ -1,437 +1,184 @@
-import type {
-  DistrictRecord,
-  PredictAiForecastResult,
-  PredictHorizonItem,
-  PredictRiskTier,
-} from '../src/types';
-import { fetchDistrictClimateDataset } from './climateDataService';
+import type { DistrictRecord, HorizonEvaluation, PredictAiForecastResult, PredictHorizonItem, PredictRiskTier } from '../src/types';
+import { createDemoClimateDataset, fetchDistrictClimateDataset, type DistrictClimateDataset } from './climateDataService';
+import { classificationMetrics, dateOffset, finite, fitRidge, percentile, predictRidge, regressionMetrics, utcDate, type RidgeFit } from './predictionMath';
+import { MODEL_ARCHITECTURE, MODEL_VERSION, recordEvaluation } from './modelMetadata';
 
-interface FeatureRow {
-  date: string;
-  features: number[]; // [bias, dischLag1, dischLag2, rainToday, apiMemory, rain3dSum]
-  targetDischarge: number;
-  rainfallMm: number;
+export class PredictionUnavailable extends Error {
+  readonly code = 'PREDICTION_UNAVAILABLE';
+  constructor(message: string, public reasons: string[], public sources: DistrictClimateDataset['sources'] = []) { super(message); this.name = 'PredictionUnavailable'; }
+}
+interface Day { date: string; rain: number; flow: number; memory: number; features: number[] }
+interface ForecastModel { kind: 'ridge' | 'persistence'; fit?: RidgeFit }
+interface Backtest { actual: number[]; predicted: number[]; persistence: number[]; dates: string[]; rainfall: number[] }
+const cache = new Map<string, { expiresAt: number; originDate: string; data: PredictAiForecastResult }>();
+const pending = new Map<string, Promise<PredictAiForecastResult>>();
+const round = (value: number) => Math.round(value * 100) / 100;
+const horizons = ['24h', '48h', '72h'] as const;
+
+export function validatePredictionDataset(dataset: DistrictClimateDataset, now = Date.now()): void {
+  const reasons: string[] = [];
+  if (dataset.historyRows.some(row => typeof row.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || !Number.isFinite(Date.parse(row.date)) || utcDate(Date.parse(row.date)) !== row.date)) throw new PredictionUnavailable('ইতিহাসের তারিখ সঠিক নয়।', ['উৎসের সঠিক দৈনিক তারিখ প্রয়োজন।'], dataset.sources);
+  if (!finite(Date.parse(dataset.fetchedAt)) || now - Date.parse(dataset.fetchedAt) > 30 * 60 * 1000 || Date.parse(dataset.fetchedAt) > now + 60000) reasons.push('উৎসের তথ্য পুরোনো অথবা সময় সঠিক নয়।');
+  if (dataset.originDate !== dateOffset(utcDate(now), -1)) reasons.push('সর্বশেষ সম্পূর্ণ দিনের নদী ও বৃষ্টির তথ্য প্রয়োজন।');
+  if (dataset.historyRows.length < 365) reasons.push('অন্তত এক বছরের ইতিহাস প্রয়োজন।');
+  const flows = dataset.historyRows.map(row => row.dischargeM3s).filter(finite);
+  if (flows.length && Math.max(...flows) - Math.min(...flows) < 1e-6) reasons.push('নদীর ইতিহাসে পরিবর্তন নেই; আটকে থাকা বা অনুপযুক্ত গ্রিডের তথ্য দিয়ে ঝুঁকি নির্ধারণ করা হয়নি।');
+  const invalid = dataset.historyRows.filter(row => !finite(row.dischargeM3s) || row.dischargeM3s < 0 || !finite(row.precipitationMm) || row.precipitationMm < 0);
+  if (invalid.length > dataset.historyRows.length * 0.05) reasons.push('ইতিহাসের ৫ শতাংশের বেশি তথ্য অনুপস্থিত।');
+  if (dataset.historyRows.at(-1)?.date !== dataset.originDate || dataset.historyRows.slice(-30).some(row => !finite(row.dischargeM3s) || row.dischargeM3s < 0 || !finite(row.precipitationMm) || row.precipitationMm < 0)) reasons.push('সাম্প্রতিক ৩০ দিনের সম্পূর্ণ ইনপুট প্রয়োজন; অনুপস্থিত মান শূন্য ধরা হয়নি।');
+  if (dataset.historyRows.some((row, index, all) => index > 0 && row.date !== dateOffset(all[index - 1].date, 1))) reasons.push('ইতিহাসে দিন বাদ পড়েছে বা তারিখের ক্রম সঠিক নয়।');
+  if (dataset.mode === 'live' && !dataset.archivedForecastRain) reasons.push('ইতিহাসের জন্য সংরক্ষিত আবহাওয়ার পূর্বাভাস পাওয়া যায়নি; ভবিষ্যতের প্রকৃত বৃষ্টি দিয়ে স্কোর তৈরি করা হয়নি।');
+  if (dataset.mode === 'live' && ([dataset.era5Status, dataset.glofasStatus, dataset.gfsStatus].some(status => status !== 'REAL') || dataset.sources.some(source => source.status !== 'REAL'))) reasons.push('ERA5, GloFAS ও GFS—সব প্রয়োজনীয় উৎস উপলব্ধ থাকতে হবে।');
+  for (let step = 1; step <= 3; step++) {
+    const row = dataset.forecastRows.find(item => item.date === dateOffset(dataset.originDate, step));
+    if (!row || !finite(row.gfsRainMm) || row.gfsRainMm < 0) reasons.push(`${step} দিনের বৃষ্টির পূর্বাভাস নেই; শূন্য বৃষ্টি হিসেবে ব্যবহার করা হয়নি।`);
+  }
+  if (reasons.length) throw new PredictionUnavailable('নির্ভরযোগ্য ইনপুট অপর্যাপ্ত—পূর্বাভাস প্রকাশ করা হয়নি।', reasons, dataset.sources);
 }
 
-const FORECAST_CACHE_TTL_MS = 20 * 60 * 1000;
-const predictCache = new Map<string, { expiresAt: number; data: PredictAiForecastResult }>();
-
-function solveLinearSystem(matrix: number[][], rhs: number[]): number[] {
-  const n = rhs.length;
-  const A = matrix.map((row, i) => [...row, rhs[i]]);
-
-  for (let col = 0; col < n; col++) {
-    let pivotRow = col;
-    let maxVal = Math.abs(A[col][col]);
-    for (let r = col + 1; r < n; r++) {
-      const val = Math.abs(A[r][col]);
-      if (val > maxVal) {
-        maxVal = val;
-        pivotRow = r;
-      }
-    }
-    if (pivotRow !== col) {
-      const tmp = A[col];
-      A[col] = A[pivotRow];
-      A[pivotRow] = tmp;
-    }
-    const pivot = Math.abs(A[col][col]) < 1e-9 ? 1e-9 : A[col][col];
-    for (let j = col; j <= n; j++) {
-      A[col][j] /= pivot;
-    }
-    for (let r = 0; r < n; r++) {
-      if (r === col) continue;
-      const factor = A[r][col];
-      for (let j = col; j <= n; j++) {
-        A[r][j] -= factor * A[col][j];
-      }
-    }
-  }
-  return A.map((row) => row[n]);
-}
-
-function fitRidgeRegression(rows: FeatureRow[], lambda: number): number[] {
-  const p = rows[0].features.length;
-  const xtx = Array.from({ length: p }, () => Array(p).fill(0));
-  const xty = Array(p).fill(0);
-
-  for (const row of rows) {
-    const x = row.features;
-    const y = row.targetDischarge;
-    for (let i = 0; i < p; i++) {
-      xty[i] += x[i] * y;
-      for (let j = 0; j < p; j++) {
-        xtx[i][j] += x[i] * x[j];
-      }
-    }
-  }
-
-  // Regularize feature weights (skip intercept index 0)
-  for (let i = 1; i < p; i++) {
-    xtx[i][i] += lambda;
-  }
-
-  return solveLinearSystem(xtx, xty);
-}
-
-function predictRow(weights: number[], features: number[]): number {
-  let sum = 0;
-  for (let i = 0; i < weights.length; i++) {
-    sum += weights[i] * features[i];
-  }
-  return Math.max(0.1, sum);
-}
-
-function quantile(sorted: number[], q: number): number {
-  if (sorted.length === 0) return 0;
-  const pos = (sorted.length - 1) * q;
-  const base = Math.floor(pos);
-  const rest = pos - base;
-  if (sorted[base + 1] !== undefined) {
-    return sorted[base] + rest * (sorted[base + 1] - sorted[base]);
-  }
-  return sorted[base];
-}
-
-function scoreToRiskTier(score: number): { tier: PredictRiskTier; labelBn: string } {
-  if (score >= 75) return { tier: 'RED', labelBn: 'RED · অতি উচ্চ ঝুঁকি' };
-  if (score >= 52) return { tier: 'ORANGE', labelBn: 'ORANGE · উচ্চ সতর্কতা' };
-  if (score >= 30) return { tier: 'YELLOW', labelBn: 'YELLOW · মাঝারি নজরদারি' };
-  return { tier: 'GREEN', labelBn: 'GREEN · স্বাভাবিক' };
-}
-
-export async function generatePredictAiForecast(
-  district: DistrictRecord
-): Promise<PredictAiForecastResult> {
-  const cached = predictCache.get(district.id);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.data;
-  }
-
-  const dataset = await fetchDistrictClimateDataset(district);
-  const raw = dataset.historyRows;
-  const inputStatus =
-    dataset.era5Status === 'REAL' && dataset.glofasStatus === 'REAL' ? 'REAL' : 'UNAVAILABLE';
-
-  // Forward/mean fill any missing values transparently and track count
-  let filledCount = 0;
-  const validDischarges = raw
-    .map((r) => r.dischargeM3s)
-    .filter((v): v is number => v !== null && !Number.isNaN(v));
-  const fallbackMeanDisch =
-    validDischarges.length > 0
-      ? validDischarges.reduce((a, b) => a + b, 0) / validDischarges.length
-      : 120;
-
-  let prevDisch = validDischarges[0] ?? fallbackMeanDisch;
-  const cleaned = raw.map((r) => {
-    let d = r.dischargeM3s;
-    let p = r.precipitationMm;
-    if (d === null || Number.isNaN(d)) {
-      d = prevDisch;
-      filledCount += 1;
-    } else {
-      prevDisch = d;
-    }
-    if (p === null || Number.isNaN(p)) {
-      p = 0;
-    }
-    return {
-      date: r.date,
-      discharge: d,
-      rain: p,
-    };
+function featureSeries(dataset: DistrictClimateDataset): Array<Day | null> {
+  let memory = 0;
+  return dataset.historyRows.map((row, index, rows) => {
+    if (!finite(row.precipitationMm) || row.precipitationMm < 0 || !finite(row.dischargeM3s) || row.dischargeM3s < 0) { memory = 0; return null; }
+    memory = 0.82 * memory + row.precipitationMm;
+    const prior = rows[index - 1], prior2 = rows[index - 2];
+    if (!prior || !prior2 || !finite(prior.dischargeM3s) || !finite(prior2.dischargeM3s) || !finite(prior.precipitationMm) || !finite(prior2.precipitationMm)) return null;
+    return { date: row.date, rain: row.precipitationMm, flow: row.dischargeM3s, memory,
+      features: [1, prior.dischargeM3s, prior2.dischargeM3s, row.precipitationMm, memory, row.precipitationMm + prior.precipitationMm + prior2.precipitationMm] };
   });
-
-  // Synthetic structural fallback ONLY if external APIs are totally unreachable in an offline sandbox
-  const series =
-    cleaned.length >= 40
-      ? cleaned
-      : Array.from({ length: 120 }, (_, i) => {
-          const d = new Date();
-          d.setUTCDate(d.getUTCDate() - (119 - i));
-          const rain = i % 7 === 0 ? 18 : 2;
-          return {
-            date: d.toISOString().slice(0, 10),
-            discharge: fallbackMeanDisch * (0.9 + 0.15 * Math.sin(i / 8)),
-            rain,
-          };
-        });
-
-  // Build recurrent hydrological feature matrix (lag-1, lag-2, daily rain, antecedent soil moisture memory, 3-day cumulative rain)
-  const featureRows: FeatureRow[] = [];
-  let apiMemory = 0;
-  for (let i = 3; i < series.length; i++) {
-    apiMemory = 0.82 * apiMemory + series[i].rain;
-    const rain3d = series[i].rain + series[i - 1].rain + series[i - 2].rain;
-    featureRows.push({
-      date: series[i].date,
-      features: [
-        1,
-        series[i - 1].discharge,
-        series[i - 2].discharge,
-        series[i].rain,
-        apiMemory,
-        rain3d,
-      ],
-      targetDischarge: series[i].discharge,
-      rainfallMm: series[i].rain,
-    });
-  }
-
-  // Strict chronological temporal split: 70% Train / 15% Validation / 15% Unseen Holdout Test
-  const totalDays = featureRows.length;
-  const trainEnd = Math.max(20, Math.floor(totalDays * 0.7));
-  const valEnd = Math.max(trainEnd + 5, Math.floor(totalDays * 0.85));
-
-  const trainRows = featureRows.slice(0, trainEnd);
-  const valRows = featureRows.slice(trainEnd, valEnd);
-  const testRows = featureRows.slice(valEnd);
-
-  // Tune L2 Ridge regularization parameter on validation split
-  const lambdas = [0.25, 1.0, 4.0, 12.0];
-  let bestWeights = fitRidgeRegression(trainRows, 1.0);
-  let bestValRmse = Infinity;
-
-  for (const lam of lambdas) {
-    const w = fitRidgeRegression(trainRows, lam);
-    const mse =
-      valRows.reduce((acc, r) => {
-        const err = predictRow(w, r.features) - r.targetDischarge;
-        return acc + err * err;
-      }, 0) / Math.max(1, valRows.length);
-    const rmse = Math.sqrt(mse);
-    if (rmse < bestValRmse) {
-      bestValRmse = rmse;
-      bestWeights = w;
-    }
-  }
-
-  // Evaluate strictly on unseen Holdout Test Split
-  const trainSortedDisch = [...trainRows.map((r) => r.targetDischarge)].sort((a, b) => a - b);
-  const highWaterThreshold = Number(
-    Math.max(15, quantile(trainSortedDisch, 0.72)).toFixed(2)
-  );
-
-  let absErrSum = 0;
-  let sqErrSum = 0;
-  let tp = 0;
-  let fp = 0;
-  let fn = 0;
-  let tn = 0;
-
-  const validationSeries: PredictAiForecastResult['validationSeries'] = [];
-
-  for (const r of valRows) {
-    const pred = Number(predictRow(bestWeights, r.features).toFixed(2));
-    validationSeries.push({
-      date: r.date,
-      actualDischargeM3s: Number(r.targetDischarge.toFixed(2)),
-      predictedDischargeM3s: pred,
-      rainfallMm: Number(r.rainfallMm.toFixed(1)),
-      split: 'val',
-    });
-  }
-
-  for (const r of testRows) {
-    const pred = Number(predictRow(bestWeights, r.features).toFixed(2));
-    const err = pred - r.targetDischarge;
-    absErrSum += Math.abs(err);
-    sqErrSum += err * err;
-
-    const actualHigh = r.targetDischarge >= highWaterThreshold;
-    const predHigh = pred >= highWaterThreshold;
-    if (actualHigh && predHigh) tp += 1;
-    else if (!actualHigh && predHigh) fp += 1;
-    else if (actualHigh && !predHigh) fn += 1;
-    else tn += 1;
-
-    validationSeries.push({
-      date: r.date,
-      actualDischargeM3s: Number(r.targetDischarge.toFixed(2)),
-      predictedDischargeM3s: pred,
-      rainfallMm: Number(r.rainfallMm.toFixed(1)),
-      split: 'test',
-    });
-  }
-
-  const testCount = Math.max(1, testRows.length);
-  const maeM3s = Number((absErrSum / testCount).toFixed(2));
-  const rmseM3s = Number(Math.sqrt(sqErrSum / testCount).toFixed(2));
-  const precision = tp + fp > 0 ? Number((tp / (tp + fp)).toFixed(3)) : 1.0;
-  const recall = tp + fn > 0 ? Number((tp / (tp + fn)).toFixed(3)) : 1.0;
-  const f1Score =
-    precision + recall > 0
-      ? Number(((2 * precision * recall) / (precision + recall)).toFixed(3))
-      : 0;
-  const accuracy = Number(((tp + tn) / testCount).toFixed(3));
-
-  // Recursive 24h / 48h / 72h forecast driven by real NOAA GFS + GloFAS baseline
-  const last1 = series[series.length - 1];
-  const last2 = series[series.length - 2] ?? last1;
-  const last3 = series[series.length - 3] ?? last2;
-  const seasonalMean =
-    series.reduce((acc, s) => acc + s.discharge, 0) / Math.max(1, series.length);
-
-  let lag1 = last1.discharge;
-  let lag2 = last2.discharge;
-  let curApi = apiMemory;
-  let prevRain1 = last1.rain;
-  let prevRain2 = last2.rain;
-
-  const horizonsConfig: Array<{ horizon: '24h' | '48h' | '72h'; labelBn: string; idx: number }> = [
-    { horizon: '24h', labelBn: 'আগামী ২৪ ঘণ্টা', idx: 0 },
-    { horizon: '48h', labelBn: 'আগামী ৪৮ ঘণ্টা', idx: 1 },
-    { horizon: '72h', labelBn: 'আগামী ৭২ ঘণ্টা', idx: 2 },
-  ];
-
-  const horizons: PredictHorizonItem[] = horizonsConfig.map((hc) => {
-    const gfsDay = dataset.forecastRows[hc.idx];
-    const forecastRain = gfsDay?.gfsRainMm ?? 0;
-    curApi = 0.82 * curApi + forecastRain;
-    const r3d = forecastRain + prevRain1 + prevRain2;
-
-    const rawPred = predictRow(bestWeights, [1, lag1, lag2, forecastRain, curApi, r3d]);
-    // Blend lightly with GloFAS ensemble mean when available for hydrologically stable multi-day rollout
-    const blended =
-      gfsDay?.glofasMeanM3s != null ? 0.72 * rawPred + 0.28 * gfsDay.glofasMeanM3s : rawPred;
-    const predicted = Number(blended.toFixed(2));
-
-    const ratio = predicted / Math.max(10, seasonalMean);
-    const rainBoost = Math.min(28, forecastRain * 0.45);
-    const rawScore = Math.round(Math.min(98, Math.max(8, (ratio - 0.55) * 42 + rainBoost)));
-    const { tier, labelBn } = scoreToRiskTier(rawScore);
-
-    const bandMargin = Number((rmseM3s * (1 + hc.idx * 0.28)).toFixed(2));
-    const lower = Number(Math.max(0, predicted - bandMargin).toFixed(2));
-    const upper = Number((predicted + bandMargin).toFixed(2));
-
-    const item: PredictHorizonItem = {
-      horizon: hc.horizon,
-      labelBn: hc.labelBn,
-      predictedDischargeM3s: predicted,
-      baselineDischargeM3s: Number(seasonalMean.toFixed(2)),
-      forecastRainMm: Number(forecastRain.toFixed(1)),
-      riskScore0to100: rawScore,
-      riskTier: tier,
-      riskLabelBn: labelBn,
-      confidenceInterval: [lower, upper],
-      noteBn:
-        tier === 'RED' || tier === 'ORANGE'
-          ? `পূর্বাভাসিত বৃষ্টি (${forecastRain.toFixed(1)} মি.মি.) ও পূর্ববর্তী আর্দ্রতা প্রবাহ বাড়াচ্ছে`
-          : `নদীর প্রবাহ মৌসুমি গড়ের কাছাকাছি রয়েছে (${predicted.toFixed(1)} m³/s)`,
-    };
-
-    lag2 = lag1;
-    lag1 = predicted;
-    prevRain2 = prevRain1;
-    prevRain1 = forecastRain;
-
-    return item;
+}
+/** Shared recursive path for historical-origin hindcasts and current daily forecasts. */
+export function rollout(model: ForecastModel, origin: Day, previous: Day, rainfall: number[]): number[] {
+  let flow1 = origin.flow, flow2 = previous.flow, rain1 = origin.rain, rain2 = previous.rain, memory = origin.memory;
+  return rainfall.map(rain => {
+    memory = memory * 0.82 + rain;
+    const prediction = model.kind === 'persistence' ? origin.flow : predictRidge(model.fit!, [1, flow1, flow2, rain, memory, rain + rain1 + rain2]);
+    flow2 = flow1; flow1 = prediction; rain2 = rain1; rain1 = rain;
+    return prediction;
   });
-
-  // Compute normalized feature importances from test split variance contributions
-  const stdDevs = [1, 2, 3, 4, 5].map((fIdx) => {
-    const vals = testRows.map((r) => r.features[fIdx]);
-    const mean = vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length);
-    const variance =
-      vals.reduce((a, v) => a + (v - mean) * (v - mean), 0) / Math.max(1, vals.length);
-    return Math.abs(bestWeights[fIdx]) * Math.sqrt(variance);
-  });
-  const totalImp = Math.max(1e-6, stdDevs.reduce((a, b) => a + b, 0));
-
-  const featureMeta = [
-    {
-      featureBn: 'নদীর পূর্ববর্তী দিনের প্রবাহ (Lag-1 Discharge)',
-      descriptionBn: 'গতকালের নদী প্রবাহের ধারাবাহিকতা',
-    },
-    {
-      featureBn: '২ দিন আগের প্রবাহ স্মৃতি (Lag-2 Discharge)',
-      descriptionBn: 'অববাহিকার পানির গতিশীলতা',
-    },
-    {
-      featureBn: 'দৈনিক বৃষ্টিপাত (ERA5 / NOAA GFS)',
-      descriptionBn: 'সরাসরি বৃষ্টিপাতের চাপ',
-    },
-    {
-      featureBn: 'মাটির পূর্ব-আর্দ্রতা সূচক (Antecedent Soil Memory)',
-      descriptionBn: 'বিগত দিনের জমে থাকা বৃষ্টির প্রভাবে ভূমি সম্পৃক্ততা',
-    },
-    {
-      featureBn: '৭২ ঘণ্টার সঞ্চিত বৃষ্টি (3-Day Cumulative Rain)',
-      descriptionBn: 'টানা বর্ষণে পাহাড়ি বা সমতল ঢল',
-    },
-  ];
-
-  const featureImportances = featureMeta.map((fm, idx) => ({
-    featureBn: fm.featureBn,
-    weightPct: Math.round((stdDevs[idx] / totalImp) * 100),
-    descriptionBn: fm.descriptionBn,
-  }));
-
-  const maxHorizon = horizons[2];
-  const explainabilityFactorsBn = [
-    `${district.nameBn} জেলার ১২০+ দিনের প্রকৃত Copernicus ERA5 ও GloFAS তথ্যে কালানুক্রমিক (Temporal) Train/Val/Test ভাগ করে মডেল যাচাই করা হয়েছে।`,
-    `আগামী ৭২ ঘণ্টায় NOAA GFS অনুযায়ী সম্ভাব্য বৃষ্টি ${dataset.forecastRows
-      .slice(0, 3)
-      .reduce((s, r) => s + r.gfsRainMm, 0)
-      .toFixed(1)} মি.মি. এবং সর্বোচ্চ ঝুঁকি স্কোর ${maxHorizon.riskScore0to100}/১০০ (${maxHorizon.riskTier})।`,
-    `অদেখা টেস্ট ডেটায় (${testRows.length} দিন) গড় ত্রুটি RMSE ${rmseM3s} m³/s ও উচ্চ-প্রবাহ শনাক্তকরণ F1-Score ${(
-      f1Score * 100
-    ).toFixed(1)}%।`,
-  ];
-
-  const result: PredictAiForecastResult = {
-    districtId: district.id,
-    districtNameBn: district.nameBn,
-    districtNameEn: district.nameEn,
-    generatedAt: new Date().toISOString(),
-    dataStatus: 'MODEL OUTPUT',
-    inputDataStatus: inputStatus,
-    dataSources: [
-      'Copernicus ERA5 Reanalysis (Real Archive)',
-      'Copernicus GloFAS v4 River Discharge (Real Hydrology)',
-      'NOAA GFS 7-Day Numerical Forecast (Real Forecast)',
-    ],
-    modelArchitecture:
-      'Recurrent-Memory Hydrological ARX Ridge Model (TypeScript Runtime · PyTorch LSTM Architecture Spec)',
-    modelVersion: 'PredictAI-ARX-v2.1',
-    scoreDisclaimerBn:
-      'এটি মেশিন লার্নিং মডেল ঝুঁকি স্কোর (Model Risk Score, ০–১০০) — এটি ক্যালিব্রেটেড সরকারি বন্যা সম্ভাবনা (Flood Probability) নয়।',
-    splitSummary: {
-      totalDays,
-      trainDays: trainRows.length,
-      valDays: valRows.length,
-      testDays: testRows.length,
-      trainRange: `${trainRows[0]?.date ?? ''} → ${trainRows[trainRows.length - 1]?.date ?? ''}`,
-      valRange: `${valRows[0]?.date ?? ''} → ${valRows[valRows.length - 1]?.date ?? ''}`,
-      testRange: `${testRows[0]?.date ?? ''} → ${testRows[testRows.length - 1]?.date ?? ''}`,
-      missingDaysFilled: filledCount,
-    },
-    horizons,
-    evaluationMetrics: {
-      maeM3s,
-      rmseM3s,
-      precision,
-      recall,
-      f1Score,
-      accuracy,
-      thresholdM3s: highWaterThreshold,
-      confusionMatrix: { tp, fp, fn, tn },
-      testSamplesCount: testRows.length,
-      labelNote: `Computed strictly on ${testRows.length} unseen chronological test days (threshold: train 72nd percentile = ${highWaterThreshold} m³/s).`,
-    },
-    validationSeries,
-    featureImportances,
-    explainabilityFactorsBn,
-    limitationsNoteBn:
-      'মডেলের পূর্বাভাস ওয়ার্ল্ড গ্রিড (GloFAS/GFS) তথ্যের ওপর নির্ভরশীল; স্থানীয় বাঁধ ভাঙা বা আকস্মিক পাম্প বিকলের প্রভাব স্যাটেলাইট ও মাঠ পর্যায়ের যাচাই ছাড়া ধরা সম্ভব নয়।',
-  };
-
-  predictCache.set(district.id, {
-    expiresAt: Date.now() + FORECAST_CACHE_TTL_MS,
-    data: result,
-  });
-
+}
+export function backtest(series: Array<Day | null>, model: ForecastModel, start: number, end: number, horizon: number, archive?: DistrictClimateDataset['archivedForecastRain']): Backtest {
+  const result: Backtest = { actual: [], predicted: [], persistence: [], dates: [], rainfall: [] };
+  for (let origin = Math.max(start - 1, 1); origin + horizon < end; origin++) {
+    const window = series.slice(origin - 1, origin + horizon + 1);
+    if (window.some(row => row === null)) continue;
+    const values = window as Day[], prior = values[0], current = values[1], future = values.slice(2);
+    // The archived value for step h was forecast h days before its valid hour.
+    // All 24 hourly values therefore predate this daily origin. This is a fixed-lead
+    // weather hindcast, not a replay of one complete NWP initialization run.
+    const rainfall = future.map((row, index) => archive ? archive[row.date]?.[index] : row.rain);
+    if (!rainfall.every(finite)) continue;
+    const prediction = rollout(model, current, prior, rainfall as number[]).at(-1)!;
+    const target = future.at(-1)!;
+    result.actual.push(target.flow); result.predicted.push(prediction); result.persistence.push(current.flow); result.dates.push(target.date); result.rainfall.push(target.rain);
+  }
   return result;
+}
+function riskTier(score: number): { tier: PredictRiskTier; label: string } {
+  if (score >= 75) return { tier: 'RED', label: 'উচ্চ আপেক্ষিক প্রবাহের নজরদারি' };
+  if (score >= 52) return { tier: 'ORANGE', label: 'বর্ধিত প্রবাহের নজরদারি' };
+  if (score >= 30) return { tier: 'YELLOW', label: 'মাঝারি আপেক্ষিক প্রবাহ' };
+  return { tier: 'GREEN', label: 'কম আপেক্ষিক প্রবাহ—নিরাপত্তার নিশ্চয়তা নয়' };
+}
+
+export function buildPredictAiForecast(district: DistrictRecord, dataset: DistrictClimateDataset, now = Date.now()): PredictAiForecastResult {
+  validatePredictionDataset(dataset, now);
+  const series = featureSeries(dataset), count = series.length;
+  const archive = dataset.mode === 'live' ? dataset.archivedForecastRain : undefined;
+  const trainEnd = Math.floor(count * 0.60), valEnd = Math.floor(count * 0.75), calibrationEnd = Math.floor(count * 0.85);
+  const train = series.slice(0, trainEnd).filter((row): row is Day => row !== null);
+  if (train.length < 180) throw new PredictionUnavailable('প্রশিক্ষণের সম্পূর্ণ ইতিহাস অপর্যাপ্ত।', ['অন্তত ১৮০টি বৈধ প্রশিক্ষণ নমুনা প্রয়োজন।'], dataset.sources);
+  const threshold = Math.max(15, percentile(train.map(row => row.flow), 0.90)!);
+  let selected: ForecastModel = { kind: 'persistence' };
+  const validation = backtest(series, selected, trainEnd, valEnd, 3, archive);
+  if (validation.actual.length < 20) throw new PredictionUnavailable('পদ্ধতি নির্বাচনের নমুনা অপর্যাপ্ত।', ['অন্তত ২০টি সম্পূর্ণ ভ্যালিডেশন নমুনা প্রয়োজন।'], dataset.sources);
+  let bestError = regressionMetrics(validation.actual, validation.predicted).rmse ?? Infinity;
+  for (const lambda of [0.25, 1, 4, 12]) {
+    const candidate: ForecastModel = { kind: 'ridge', fit: fitRidge(train.map(row => row.features), train.map(row => row.flow), lambda) };
+    const validation = backtest(series, candidate, trainEnd, valEnd, 3, archive);
+    const error = regressionMetrics(validation.actual, validation.predicted).rmse;
+    if (error !== null && error < bestError) { bestError = error; selected = candidate; }
+  }
+  const evaluations: HorizonEvaluation[] = [], bands: Array<number | null> = [];
+  const validationSeries: PredictAiForecastResult['validationSeries'] = [];
+  let firstTest: Backtest | null = null;
+  for (let step = 1; step <= 3; step++) {
+    const calibration = backtest(series, selected, valEnd, calibrationEnd, step, archive);
+    const test = backtest(series, selected, calibrationEnd, count, step, archive);
+    if (test.actual.length < 20 || calibration.actual.length < 20) throw new PredictionUnavailable('মূল্যায়নের নমুনা অপর্যাপ্ত।', ['প্রতি ধাপে অন্তত ২০টি ক্যালিব্রেশন ও টেস্ট নমুনা প্রয়োজন।'], dataset.sources);
+    const errors = calibration.actual.map((actual, index) => Math.abs(calibration.predicted[index] - actual)).sort((a, b) => a - b);
+    const bandIndex = Math.ceil((errors.length + 1) * 0.95) - 1;
+    const band = bandIndex < errors.length ? errors[bandIndex] : null;
+    bands.push(band);
+    const metrics = regressionMetrics(test.actual, test.predicted), baseline = regressionMetrics(test.actual, test.persistence);
+    const coverage = band === null ? null : test.actual.filter((actual, index) => Math.abs(actual - test.predicted[index]) <= band).length / test.actual.length;
+    evaluations.push({ horizon: horizons[step - 1], samples: test.actual.length, mae: metrics.mae, rmse: metrics.rmse,
+      persistenceMae: baseline.mae, persistenceRmse: baseline.rmse,
+      rmseSkill: baseline.rmse ? 1 - metrics.rmse! / baseline.rmse : null,
+      ...classificationMetrics(test.actual, test.predicted, threshold), calibrationSamples: errors.length, holdoutBandCoverage: coverage });
+    if (step === 1) {
+      firstTest = test;
+      const val = backtest(series, selected, trainEnd, valEnd, 1, archive);
+      for (const [split, result] of [['val', val], ['test', test]] as const) result.actual.forEach((actual, index) => validationSeries.push({ date: result.dates[index], actualDischargeM3s: round(actual), predictedDischargeM3s: round(result.predicted[index]), rainfallMm: round(result.rainfall[index]), split }));
+    }
+  }
+  const origin = series.at(-1)!, previous = series.at(-2)!;
+  if (!origin || !previous) throw new PredictionUnavailable('সাম্প্রতিক তথ্য নেই।', ['সাম্প্রতিক সম্পূর্ণ নদীর তথ্য প্রয়োজন।'], dataset.sources);
+  const forecastRows = [1, 2, 3].map(step => dataset.forecastRows.find(row => row.date === dateOffset(dataset.originDate, step))!);
+  const predicted = rollout(selected, origin, previous, forecastRows.map(row => row.gfsRainMm!));
+  // Same-season reference from prior years; never use the forecast ensemble mean as climatology.
+  const month = Number(dataset.originDate.slice(5, 7));
+  const seasonal = train.filter(row => { const distance = Math.abs(Number(row.date.slice(5, 7)) - month); return Math.min(distance, 12 - distance) <= 1; });
+  const baseline = percentile((seasonal.length ? seasonal : train).map(row => row.flow), 0.5)!;
+  const forecast: PredictHorizonItem[] = predicted.map((value, index) => {
+    const rain = forecastRows[index].gfsRainMm!;
+    const score = Math.round(Math.max(0, Math.min(100, (value / Math.max(1, baseline) - 0.65) * 42 + Math.min(28, rain * 0.45))));
+    const risk = riskTier(score), band = bands[index];
+    return { horizon: horizons[index], validDate: forecastRows[index].date, labelBn: `${index + 1} দিন: ${forecastRows[index].date} (UTC)`,
+      predictedDischargeM3s: round(value), providerDischargeM3s: forecastRows[index].glofasMeanM3s, baselineDischargeM3s: round(baseline), forecastRainMm: round(rain), riskScore0to100: score, riskTier: risk.tier, riskLabelBn: risk.label,
+      confidenceInterval: band === null ? null : [round(Math.max(0, value - band)), round(value + band)], noteBn: 'পরীক্ষামূলক নদী-প্রবাহ সূচক; স্থানীয় বন্যা, বাঁধ ভাঙা বা ঘূর্ণিঝড়ের নিশ্চিত পূর্বাভাস নয়।' };
+  });
+  const first = evaluations[0], timestamp = new Date(now).toISOString();
+  const warnings = [dataset.mode === 'live' ? 'মূল্যায়নে সংরক্ষিত GFS-এর নির্দিষ্ট lead-time-এর বৃষ্টি ব্যবহার হয়েছে (fixed-lead weather hindcast); ভবিষ্যতের প্রকৃত বৃষ্টি দেওয়া হয়নি। এটি একটি সম্পূর্ণ initialization run-এর replay নয়।' : 'সিন্থেটিক আবহাওয়ায় hindcast; বাস্তব পূর্বাভাসের নির্ভুলতা নয়।',
+    dataset.mode === 'live' ? 'রেফারেন্স প্রবাহ GloFAS মডেল থেকে এসেছে, স্থানীয় পরিমাপক স্টেশন থেকে নয়। উচ্চ প্রবাহের সীমাটি প্রশিক্ষণ ডেটার ৯০তম পার্সেন্টাইল; সরকারি বিপদসীমা নয়।' : 'রেফারেন্স প্রবাহ ও বৃষ্টি সম্পূর্ণ সিন্থেটিক। উচ্চ প্রবাহের সীমা সিন্থেটিক প্রশিক্ষণ ডেটা থেকে এসেছে; সরকারি বিপদসীমা নয়।',
+    'ত্রুটি ব্যান্ড আলাদা ক্যালিব্রেশন অংশে নির্ধারিত; সময়-নির্ভরতার কারণে ভবিষ্যতে ৯৫% কভারেজ নিশ্চিত নয়।'];
+  if (!first.positiveEvents) warnings.push('টেস্ট অংশে উচ্চ-প্রবাহের উদাহরণ নেই; F1/recall দিয়ে শনাক্তকরণ দক্ষতা বিচার করা যাবে না।');
+  if (dataset.mode === 'demo') warnings.unshift('সিন্থেটিক প্রদর্শনী; এই ফল বাস্তব পূর্বাভাস বা বাস্তব নির্ভুলতার প্রমাণ নয়।');
+  const importance = selected.kind === 'ridge' ? selected.fit!.weights.slice(1).map(Math.abs) : [1, 0, 0, 0, 0];
+  const importanceTotal = importance.reduce((sum, value) => sum + value, 0) || 1;
+  const result: PredictAiForecastResult = {
+    districtId: district.id, districtNameBn: district.nameBn, districtNameEn: district.nameEn, generatedAt: timestamp,
+    dataStatus: dataset.mode === 'demo' ? 'SIMULATION' : 'MODEL OUTPUT', inputDataStatus: dataset.mode === 'demo' ? 'DEMO' : 'REAL',
+    operationalReady: false, forecastOriginDate: dataset.originDate, evaluationMode: dataset.mode === 'live' ? 'FIXED_LEAD_ARCHIVED_WEATHER_HINDCAST' : 'SYNTHETIC_HINDCAST', selectedModel: selected.kind,
+    sourceProvenance: dataset.sources, horizonEvaluations: evaluations, evaluationWarnings: warnings,
+    dataSources: dataset.sources.filter(source => source.status !== 'UNAVAILABLE').map(source => source.name), modelArchitecture: MODEL_ARCHITECTURE, modelVersion: MODEL_VERSION,
+    scoreDisclaimerBn: 'পরীক্ষামূলক আপেক্ষিক নদী-প্রবাহ সূচক; এটি বন্যার সম্ভাবনা বা সরকারি সতর্কবার্তা নয়। দৈনিক ধাপগুলো UTC দিনের জন্য, বর্তমান সময় থেকে ঘূর্ণায়মান ২৪ ঘণ্টা নয়।',
+    splitSummary: { totalDays: count, trainDays: train.length, valDays: series.slice(trainEnd, valEnd).filter(Boolean).length, calibrationDays: series.slice(valEnd, calibrationEnd).filter(Boolean).length,
+      testDays: firstTest!.actual.length, trainRange: `${train[0].date} → ${train.at(-1)!.date}`, valRange: `${dataset.historyRows[trainEnd].date} → ${dataset.historyRows[valEnd - 1].date}`,
+      testRange: `${dataset.historyRows[calibrationEnd].date} → ${dataset.originDate}`, missingDaysFilled: 0, missingDaysExcluded: dataset.missingDaysCount },
+    horizons: forecast,
+    evaluationMetrics: { maeM3s: round(first.mae!), rmseM3s: round(first.rmse!), precision: first.precision, recall: first.recall, f1Score: first.f1Score, accuracy: first.accuracy,
+      thresholdM3s: round(threshold), confusionMatrix: first.confusionMatrix, testSamplesCount: first.samples,
+      labelNote: 'Fixed-lead weather daily-discharge hindcast (synthetic in demo mode); not verified flood-event accuracy. Train/validation/calibration/test are chronological and separate.' },
+    validationSeries, featureImportances: ['পূর্ববর্তী দিনের প্রবাহ', 'দুই দিন আগের প্রবাহ', 'দৈনিক বৃষ্টি', 'সঞ্চিত বৃষ্টির স্মৃতি', 'তিন দিনের বৃষ্টি'].map((name, index) => ({ featureBn: name, weightPct: Math.round(100 * importance[index] / importanceTotal), descriptionBn: 'স্কেল-সমন্বিত সহগ; কারণ-প্রভাবের প্রমাণ নয়।' })),
+    explainabilityFactorsBn: [`নির্বাচিত পদ্ধতি: ${selected.kind === 'ridge' ? 'রিজ রিগ্রেশন' : 'আগের প্রবাহ অপরিবর্তিত রাখার বেসলাইন'}। পদ্ধতি নির্বাচন হয়েছে ভ্যালিডেশন অংশে, টেস্ট অংশে নয়।`, `সম্পূর্ণ ইতিহাস ${count} দিন; অনুপস্থিত মান দিয়ে মিথ্যা শূন্য তৈরি করা হয়নি।`, ...warnings],
+    limitationsNoteBn: 'এই সংস্করণ পরীক্ষামূলক। বহু স্টেশন, একাধিক বন্যা মৌসুম, সম্পূর্ণ initialization run-এর replay ও বাস্তব গেজ-তথ্যে স্বাধীন যাচাই বাকি।',
+  };
+  if (dataset.mode === 'live') recordEvaluation(timestamp);
+  return result;
+}
+
+export async function generatePredictAiForecast(district: DistrictRecord, mode: 'live' | 'demo' = 'live'): Promise<PredictAiForecastResult> {
+  const key = `${district.id}:${mode}`, cached = cache.get(key);
+  if (cached && cached.expiresAt > Date.now() && cached.originDate === dateOffset(utcDate(), -1)) return cached.data;
+  const existing = pending.get(key);
+  if (existing) return existing;
+  const request = (async () => {
+    const dataset = mode === 'demo' ? createDemoClimateDataset(district) : await fetchDistrictClimateDataset(district);
+    const data = buildPredictAiForecast(district, dataset);
+    cache.set(key, { data, originDate: dataset.originDate, expiresAt: Date.now() + 10 * 60 * 1000 });
+    return data;
+  })().finally(() => pending.delete(key));
+  pending.set(key, request);
+  return request;
 }

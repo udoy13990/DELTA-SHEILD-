@@ -1,7 +1,7 @@
 export const TOKEN_STORAGE_KEY = 'deltashield_auth_token';
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number, public code?: string) {
+  constructor(message: string, public status: number, public code?: string, public details?: unknown) {
     super(message);
     this.name = 'ApiError';
   }
@@ -61,7 +61,7 @@ export async function apiRequest<T>(
           : `Request failed with status ${res.status}`;
       const code = typeof data === 'object' && data !== null && 'code' in data && typeof data.code === 'string'
         ? data.code : undefined;
-      throw new ApiError(errMsg, res.status, code);
+      throw new ApiError(errMsg, res.status, code, data);
     }
 
     return data as T;
