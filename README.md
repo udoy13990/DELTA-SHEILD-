@@ -1,8 +1,10 @@
 <div align="center">
 
-<img src="public/assets/aistudio/DeltaShield_Flood_Intelligence_Dashboard_457850d5.png" alt="DeltaShield flood intelligence dashboard" width="100%" />
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0F2027,50:2C5364,100:00B4D8&height=200&section=header&text=DELTASHIELD&fontSize=60&fontColor=ffffff" width="100%" alt="DeltaShield header" />
 
-# 🛡️ DELTASHIELD
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&size=22&pause=1000&color=00B4D8&center=true&vCenter=true&width=600&lines=Flood+Intelligence+Platform;Community+Reporting;Emergency+Coordination;Relief+Transparency" alt="Platform highlights" />
+
+<img src="public/assets/aistudio/DeltaShield_Flood_Intelligence_Dashboard_457850d5.png" alt="DeltaShield flood intelligence dashboard" width="100%" />
 
 ### Intelligence for a Safer, More Resilient Bangladesh
 
@@ -49,6 +51,30 @@ The repository contains a **React + TypeScript** frontend, a **Node.js/Express**
 
 ---
 
+## Platform Map
+
+```mermaid
+mindmap
+  root((DeltaShield))
+    Intelligence
+      Flood dashboards
+      Satellite views
+      AI assistant
+    Response
+      Early warning
+      Emergency requests
+      Volunteers
+    Support
+      Farmer claims
+      Relief campaigns
+      Donations
+    Community
+      Public reports
+      Verification
+```
+
+---
+
 ## Explore the Platform
 
 | Operational Area | What It Covers |
@@ -72,16 +98,22 @@ The repository contains a **React + TypeScript** frontend, a **Node.js/Express**
 
 ```mermaid
 flowchart TB
-    U["People & Operational Teams"] --> WEB["React 19 + TypeScript UI"]
-    WEB --> API["Node.js + Express API<br/>server.ts"]
-    API --> AUTH["Authentication & Role Checks"]
-    API --> DOMAIN["Flood · Climate · Geo · AI<br/>Relief · Claims · Community · Emergency"]
-    DOMAIN --> STORE["Local Application Store"]
-    API -. optional cloud persistence .-> DB["Supabase / PostgreSQL + PostGIS"]
-    API -. optional live geospatial processing .-> PY["Python FastAPI Service"]
-    PY --> GEE["Google Earth Engine"]
-    API -. optional AI .-> GEM["Google Gemini API"]
-    WEB --> MAP["Leaflet / Turf Geospatial UI"]
+    U([👥 People & Operational Teams]):::user --> WEB["React 19 + TypeScript UI"]:::ui
+    WEB --> API["Node.js + Express API<br/>server.ts"]:::api
+    API --> AUTH["Authentication & Role Checks"]:::api
+    API --> DOMAIN["Flood · Climate · Geo · AI<br/>Relief · Claims · Community · Emergency"]:::api
+    DOMAIN --> STORE[("Local Application Store")]:::data
+    API -. optional cloud persistence .-> DB[("Supabase / PostgreSQL + PostGIS")]:::data
+    API -. optional live geospatial processing .-> PY["Python FastAPI Service"]:::ext
+    PY --> GEE["Google Earth Engine"]:::ext
+    API -. optional AI .-> GEM["Google Gemini API"]:::ext
+    WEB --> MAP["Leaflet / Turf Geospatial UI"]:::ui
+
+    classDef user fill:#023E8A,stroke:#03045E,color:#fff
+    classDef ui fill:#0096C7,stroke:#0077B6,color:#fff
+    classDef api fill:#2D6A4F,stroke:#1B4332,color:#fff
+    classDef data fill:#FFB703,stroke:#FB8500,color:#000
+    classDef ext fill:#6C757D,stroke:#343A40,color:#fff
 ```
 
 ### Application Layers
@@ -94,6 +126,21 @@ flowchart TB
 | **Persistence** | Local application state by default; Supabase is optional |
 | **Geospatial Microservice** | Optional Python FastAPI path for Sentinel-1 / Earth Engine analysis |
 | **External Intelligence** | Optional Gemini and data feeds; need valid configuration and service availability |
+
+### From Report to Response
+
+```mermaid
+flowchart LR
+    A([📣 Citizen report]):::input --> B{🔎 Verifier review}:::check
+    B -->|Verified| C([🗺️ Better situation view]):::good
+    B -->|Not verified| D([⏳ Not treated as fact]):::bad
+    C --> E([🚑 Coordinated response]):::good
+
+    classDef input fill:#0077B6,stroke:#023E8A,color:#fff
+    classDef check fill:#FFB703,stroke:#FB8500,color:#000
+    classDef good fill:#2D6A4F,stroke:#1B4332,color:#fff
+    classDef bad fill:#6C757D,stroke:#343A40,color:#fff
+```
 
 ---
 
@@ -120,7 +167,7 @@ flowchart TB
 <summary><b>Click to expand the folder tree</b></summary>
 
 ```text
-DELTA-SHEILD--main/
+DELTA-SHEILD-/
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                 # FastAPI reference service
@@ -142,12 +189,14 @@ DELTA-SHEILD--main/
 │   ├── geoIntelligence.ts
 │   ├── impactNetEngine.ts
 │   ├── liveTelemetry.ts
+│   ├── modelMetadata.ts
+│   ├── telemetryMath.ts
 │   ├── predictAiEngine.ts
 │   ├── predictionMath.ts
 │   ├── rescueOptimizerEngine.ts
 │   ├── satelliteBackend.ts
 │   ├── store.ts
-│   └── *test.ts
+│   └── *.test.ts
 │
 └── src/
     ├── components/                 # Shared interface components
@@ -202,8 +251,8 @@ The optional Python service runs separately and exposes `GET /api/health` and `P
 ### 1. Clone the Repository
 
 ```bash
-git clone <YOUR_REPOSITORY_URL>
-cd DELTA-SHEILD--main
+git clone https://github.com/udoy13990/DELTA-SHEILD-.git
+cd DELTA-SHEILD-
 ```
 
 ### 2. Install Dependencies
@@ -231,7 +280,7 @@ Add only the credentials for the integrations you plan to use. The app has a loc
 npm run dev
 ```
 
-This starts `server.ts` through `tsx`. Open the local URL shown in your terminal.
+This starts `server.ts` through `tsx`. Then open http://localhost:3000 (set `PORT` to change it).
 
 ### 5. Build for Production
 
@@ -417,12 +466,12 @@ These are future milestones, not completed features.
 
 <div align="center">
 
-## 🛡️ DELTASHIELD
-
 ### আগাম সতর্কতা, নিরাপদ বাংলাদেশ।
 
 **Early warning. Better coordination. A safer Bangladesh.**
 
 <sub>Built for exploration, engineering, and responsible disaster-resilience innovation.</sub>
+
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0F2027,50:2C5364,100:00B4D8&height=120&section=footer" width="100%" alt="Footer wave" />
 
 </div>
