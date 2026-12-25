@@ -1,34 +1,76 @@
-::: {align="center"} <img src="public/assets/aistudio/DeltaShield_Flood_Intelligence_Dashboard_457850d5.png" alt="DeltaShield flood intelligence dashboard" width="100%" />{=html}
-DELTASHIELD
-Intelligence for a Safer, More Resilient Bangladesh
-An integrated flood-intelligence and disaster-response platform
-Bringing together geospatial insight, forecasting workflows, community reporting, agricultural support, emergency coordination, and relief transparency.
-<br/>{=html}
-� � � � �
-<br/>{=html}
-Preparedness · Intelligence · Coordination · Resilience :::
-◈ Project at a Glance
-DeltaShield is a Bangladesh-focused flood intelligence and disaster-response application. Its interface brings multiple operational workflows into one platform: viewing flood-related information, exploring district-level intelligence, submitting community reports, coordinating emergency requests, supporting farmers, and tracking relief activities.
-The repository contains a React + TypeScript frontend, a Node.js/Express application server, local persistence and domain services, plus an optional Python FastAPI geospatial service designed to connect to Google Earth Engine.
-Important data-integrity principle: a screen, map, forecast, or analysis should not be interpreted as verified live intelligence simply because it is displayed in the application. The project distinguishes demo workflows from the optional live Earth Engine processing path. See Data modes & limitations.
-◈ Explore the Platform
-Operational area                    What it covers
-Flood intelligence                  Flood dashboards, district information, statistics, events, and analysis workflows
-Early warning                       Alert and preparedness workflows
-AI intelligence                     AI-assisted query and intelligence interfaces
-Geospatial insight                  Bangladesh map views, satellite observation workflows, and geospatial services
-Community reporting                 Public flood reports, report feeds, and verification workflows
-Emergency coordination              Emergency assistance requests and operational handling
-Farmer support                      Farmer-facing portal, farm records, and claims workflows
-Relief operations                   Relief campaigns, applications, distributions, and transparency views
-Donations                           Campaigns, contributions, and receipt-related workflows
-Volunteer network                   Volunteer registration and administration
-Administration                      User/role administration, audit logs, and system management
-Reporting                           Report generation and operational summaries
-◈ Visual Preview
-::: {align="center"} <img src="public/assets/aistudio/DeltaShield_Flood_Intelligence_Dashboard_457850d5.png" alt="DeltaShield dashboard preview" width="100%" />{=html}
-<sub>{=html}Dashboard artwork included in the repository. Actual application screens and live data depend on the running configuration.</sub>{=html} :::
-◈ System Architecture
+<div align="center">
+
+<img src="public/assets/aistudio/DeltaShield_Flood_Intelligence_Dashboard_457850d5.png" alt="DeltaShield flood intelligence dashboard" width="100%" />
+
+# 🛡️ DELTASHIELD
+
+### Intelligence for a Safer, More Resilient Bangladesh
+
+**An integrated flood-intelligence and disaster-response platform**
+
+Geospatial insight · Forecasting workflows · Community reporting<br/>
+Agricultural support · Emergency coordination · Relief transparency
+
+![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-Express-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-Optional-009688?style=for-the-badge&logo=fastapi&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-Optional-3FCF8E?style=for-the-badge&logo=supabase&logoColor=white)
+
+**Preparedness · Intelligence · Coordination · Resilience**
+
+[Overview](#project-at-a-glance) •
+[Features](#explore-the-platform) •
+[Architecture](#system-architecture) •
+[Getting Started](#getting-started) •
+[Limitations](#data-modes--limitations) •
+[Security](#security--responsible-deployment)
+
+</div>
+
+---
+
+## Project at a Glance
+
+DeltaShield is a Bangladesh-focused **flood intelligence and disaster-response application**. It brings several operational workflows into one platform:
+
+- 🌊 View flood-related information
+- 🗺️ Explore district-level intelligence
+- 📣 Submit community reports
+- 🚑 Coordinate emergency requests
+- 🌾 Support farmers
+- 📦 Track relief activities
+
+The repository contains a **React + TypeScript** frontend, a **Node.js/Express** application server, local persistence and domain services, and an optional **Python FastAPI** geospatial service designed to connect to **Google Earth Engine**.
+
+> [!IMPORTANT]
+> A screen, map, forecast, or analysis is **not** verified live intelligence just because the application displays it. The project separates demo workflows from the optional live Earth Engine path. See [Data Modes & Limitations](#data-modes--limitations).
+
+---
+
+## Explore the Platform
+
+| Operational Area | What It Covers |
+|---|---|
+| 🌊 **Flood Intelligence** | Dashboards, district information, statistics, events, and analysis |
+| ⚠️ **Early Warning** | Alert and preparedness workflows |
+| 🤖 **AI Intelligence** | AI-assisted query and intelligence interfaces |
+| 🛰️ **Geospatial Insight** | Bangladesh map views, satellite observation, and geospatial services |
+| 📣 **Community Reporting** | Public flood reports, report feeds, and verification |
+| 🚑 **Emergency Coordination** | Assistance requests and operational handling |
+| 🌾 **Farmer Support** | Farmer portal, farm records, and claims |
+| 📦 **Relief Operations** | Campaigns, applications, distributions, and transparency views |
+| 💝 **Donations** | Campaigns, contributions, and receipts |
+| 🙋 **Volunteer Network** | Volunteer registration and administration |
+| ⚙️ **Administration** | Users and roles, audit logs, and system management |
+| 📊 **Reporting** | Report generation and operational summaries |
+
+---
+
+## System Architecture
+
+```mermaid
 flowchart TB
     U["People & Operational Teams"] --> WEB["React 19 + TypeScript UI"]
     WEB --> API["Node.js + Express API<br/>server.ts"]
@@ -40,17 +82,44 @@ flowchart TB
     PY --> GEE["Google Earth Engine"]
     API -. optional AI .-> GEM["Google Gemini API"]
     WEB --> MAP["Leaflet / Turf Geospatial UI"]
-Application layers
-Presentation: React pages and reusable components, routed through the application shell.
-Application API: Express endpoints for authentication, flood workflows, reports, relief, volunteers, alerts, and AI services.
-Domain services: dedicated TypeScript modules for climate data, prediction logic, geospatial intelligence, impact analysis, rescue optimization, and telemetry.
-Persistence: local application state is available by default; Supabase configuration is optional.
-Geospatial microservice: the Python FastAPI reference service provides an optional Sentinel-1 / Earth Engine analysis path.
-External intelligence: Gemini and external data feeds are optional integrations and depend on valid configuration and service availability.
-◈ Technology Stack
-Layer                    Technologies found in this repository
-Frontend                 React 19, TypeScript, Vite Styling & interaction    Tailwind CSS 4, Motion Routing & icons          React Router 7, Lucide React Maps & geospatial        Leaflet, Turf.js Charts & reporting       Recharts, jsPDF Main server              Node.js, Express, tsx AI integration           Google GenAI SDK Python service           FastAPI, Pydantic, Earth Engine Python API Optional data platform   Supabase, PostgreSQL, PostGIS Testing                  Node test runner through tsx
-◈ Repository Structure
+```
+
+### Application Layers
+
+| Layer | Responsibility |
+|---|---|
+| **Presentation** | React pages and reusable components, routed through the app shell |
+| **Application API** | Express endpoints for auth, flood, reports, relief, volunteers, alerts, and AI |
+| **Domain Services** | TypeScript modules for climate data, prediction, geospatial intelligence, impact analysis, rescue optimization, and telemetry |
+| **Persistence** | Local application state by default; Supabase is optional |
+| **Geospatial Microservice** | Optional Python FastAPI path for Sentinel-1 / Earth Engine analysis |
+| **External Intelligence** | Optional Gemini and data feeds; need valid configuration and service availability |
+
+---
+
+## Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| **Frontend** | React 19, TypeScript, Vite |
+| **Styling & Interaction** | Tailwind CSS 4, Motion |
+| **Routing & Icons** | React Router 7, Lucide React |
+| **Maps & Geospatial** | Leaflet, Turf.js |
+| **Charts & Reporting** | Recharts, jsPDF |
+| **Main Server** | Node.js, Express, tsx |
+| **AI Integration** | Google GenAI SDK |
+| **Python Service** | FastAPI, Pydantic, Earth Engine Python API |
+| **Optional Data Platform** | Supabase, PostgreSQL, PostGIS |
+| **Testing** | Node test runner through tsx |
+
+---
+
+## Repository Structure
+
+<details>
+<summary><b>Click to expand the folder tree</b></summary>
+
+```text
 DELTA-SHEILD--main/
 ├── backend/
 │   ├── app/
@@ -64,7 +133,7 @@ DELTA-SHEILD--main/
 ├── public/
 │   └── assets/                     # Public visual assets
 │
-├── server.ts                       # Express application entry point and API
+├── server.ts                       # Express entry point and API
 ├── server/
 │   ├── climateDataService.ts
 │   ├── climateLabEngine.ts
@@ -89,57 +158,115 @@ DELTA-SHEILD--main/
     ├── pages/                      # Application pages
     ├── App.tsx
     └── main.tsx
-◈ Core API Surface
-The Express server defines API groups for the following workflows. This is a high-level index, not a complete API contract; inspect server.ts for request schemas, authorization requirements, and response formats.
-API area                            Representative routes
-System & telemetry                  GET /api/system/status, GET /api/live/telemetry
-Climate & prediction                GET /api/climate/health, GET /api/predict-ai/forecast/:districtId
-Geospatial intelligence             GET /api/geo-intelligence/:districtId, GET /api/impactnet/:districtId
-Simulation                          POST /api/rescue-optimizer/simulate, POST /api/climatelab/simulate
-Authentication                      POST /api/auth/login, POST /api/auth/register, GET /api/auth/me
-Flood workflows                     /api/flood/districts, /api/flood/events, /api/flood/analyze
-Satellite observations              GET /api/satellite/observations
-Community reports                   /api/community-reports
-Emergency requests                  /api/emergency/requests
-Farms & claims                      /api/farms, /api/claims
-Relief operations                   /api/relief/campaigns, /api/relief/apply, /api/relief/distributions
-Donations                           /api/donations/campaigns, /api/donations/contribute
-Volunteers & alerts                 /api/volunteers, /api/alerts
-Reports & audit                     /api/reports, /api/audit-logs
-AI                                  POST /api/ai/query, POST /api/ai/assistant, POST /api/ai/crop-vision
-The optional Python service exposes GET /api/health and POST /api/flood/analyze. It runs separately from the Node application.
-◈ Getting Started
-Prerequisites
-Node.js compatible with the installed Vite / TypeScript toolchain
-npm or Bun
-Git
-Python 3.10+ only if you intend to run the optional FastAPI service
-1. Clone the repository
+```
+
+</details>
+
+---
+
+## Core API Surface
+
+This is a high-level index, not a full API contract. See `server.ts` for request schemas, authorization rules, and response formats.
+
+| API Area | Representative Routes |
+|---|---|
+| **System & Telemetry** | `GET /api/system/status`<br/>`GET /api/live/telemetry` |
+| **Climate & Prediction** | `GET /api/climate/health`<br/>`GET /api/predict-ai/forecast/:districtId` |
+| **Geospatial Intelligence** | `GET /api/geo-intelligence/:districtId`<br/>`GET /api/impactnet/:districtId` |
+| **Simulation** | `POST /api/rescue-optimizer/simulate`<br/>`POST /api/climatelab/simulate` |
+| **Authentication** | `POST /api/auth/login`<br/>`POST /api/auth/register`<br/>`GET /api/auth/me` |
+| **Flood Workflows** | `/api/flood/districts`<br/>`/api/flood/events`<br/>`/api/flood/analyze` |
+| **Satellite** | `GET /api/satellite/observations` |
+| **Community Reports** | `/api/community-reports` |
+| **Emergency** | `/api/emergency/requests` |
+| **Farms & Claims** | `/api/farms`<br/>`/api/claims` |
+| **Relief** | `/api/relief/campaigns`<br/>`/api/relief/apply`<br/>`/api/relief/distributions` |
+| **Donations** | `/api/donations/campaigns`<br/>`/api/donations/contribute` |
+| **Volunteers & Alerts** | `/api/volunteers`<br/>`/api/alerts` |
+| **Reports & Audit** | `/api/reports`<br/>`/api/audit-logs` |
+| **AI** | `POST /api/ai/query`<br/>`POST /api/ai/assistant`<br/>`POST /api/ai/crop-vision` |
+
+The optional Python service runs separately and exposes `GET /api/health` and `POST /api/flood/analyze`.
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js (compatible with the installed Vite / TypeScript toolchain)
+- npm or Bun
+- Git
+- Python 3.10+ *(only for the optional FastAPI service)*
+
+### 1. Clone the Repository
+
+```bash
 git clone <YOUR_REPOSITORY_URL>
 cd DELTA-SHEILD--main
-Replace <YOUR_REPOSITORY_URL> with your repository URL.
-2. Install JavaScript dependencies
-Using npm:
+```
+
+### 2. Install Dependencies
+
+```bash
 npm install
-Or using Bun:
+# or
 bun install
-3. Configure environment variables
+```
+
+### 3. Configure Environment Variables
+
+```bash
 cp .env.example .env
-Open .env and add only the credentials for integrations you intend to use. The application includes a local-store path and can run without configuring every optional provider.
-Never commit .env, private keys, service-role keys, or API secrets. Keep .env.example limited to placeholder values.
-4. Start the application
+```
+
+Add only the credentials for the integrations you plan to use. The app has a local-store path, so it can run without every optional provider.
+
+> [!CAUTION]
+> Never commit `.env`, private keys, service-role keys, or API secrets. Keep only placeholder values in `.env.example`.
+
+### 4. Start the Application
+
+```bash
 npm run dev
-The dev script starts server.ts through tsx. Check the terminal for the local URL and open it in your browser.
-5. Create a production frontend build
+```
+
+This starts `server.ts` through `tsx`. Open the local URL shown in your terminal.
+
+### 5. Build for Production
+
+```bash
 npm run build
-Preview the generated build with:
 npm run preview
-Available scripts
-Command                      Purpose
-npm run dev                Start the Node/Express application through tsx npm start                  Start the same application entry point npm run build              Build the frontend with Vite npm run preview            Preview the Vite production build npm run lint               Run TypeScript checking (tsc --noEmit) npm test                   Run server test files npm run test:predictions   Run prediction reliability tests npm run test:community     Run community-report tests
-◈ Optional Python Geospatial Service
-The Python service is separate and is not required for the default Node application workflow.
-Create and activate a virtual environment:
+```
+
+### Available Scripts
+
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start the Node/Express app through tsx |
+| `npm start` | Start the same application entry point |
+| `npm run build` | Build the frontend with Vite |
+| `npm run preview` | Preview the production build |
+| `npm run lint` | TypeScript check (`tsc --noEmit`) |
+| `npm test` | Run server tests |
+| `npm run test:predictions` | Run prediction reliability tests |
+| `npm run test:community` | Run community-report tests |
+
+---
+
+## Optional Python Geospatial Service
+
+<details>
+<summary><b>Click to expand setup steps</b></summary>
+
+<br/>
+
+This service is **not** required for the default Node application.
+
+**1. Create a virtual environment**
+
+```bash
 python -m venv .venv
 
 # macOS / Linux
@@ -147,96 +274,155 @@ source .venv/bin/activate
 
 # Windows PowerShell
 # .venv\Scripts\Activate.ps1
-Install the packages documented by the backend:
+```
+
+**2. Install packages**
+
+```bash
 pip install fastapi uvicorn earthengine-api pydantic google-genai supabase
-Configure the Python service environment with the required credentials:
+```
+
+**3. Set the service credentials**
+
+```env
 GEE_SERVICE_ACCOUNT_EMAIL=
 GEE_PRIVATE_KEY_JSON=
 SUPABASE_URL=
 SUPABASE_SERVICE_ROLE_KEY=
 GEMINI_API_KEY=
-Start the service from the repository root:
+```
+
+**4. Start the service from the repository root**
+
+```bash
 uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
-Check its health:
+```
+
+**5. Check its health**
+
+```text
 GET http://127.0.0.1:8000/api/health
-For the Node service to call this optional backend, configure:
+```
+
+**6. Connect the Node app, then restart it**
+
+```env
 FASTAPI_BACKEND_URL=http://127.0.0.1:8000
-Restart the Node application after changing environment variables. For the complete live-analysis requirements and request fields, read backend/README.md.
-◈ Data Modes & Limitations
-DeltaShield contains both demo-oriented application workflows and an optional live geospatial processing path. These must be treated distinctly.
-Capability                          Repository-grounded status
-Node application                    Includes local application-store behavior
-External AI                         Optional; requires a valid Gemini configuration and service availability
-Supabase                            Optional cloud persistence integration
-Python Earth Engine service         Optional reference backend
-Earth Engine processing             Requires valid service-account credentials and successful initialization
-Map layers and exposure estimates   Backend documentation identifies existing map/exposure estimates as DEMO
-Live flood analysis                 Requires an authorized admin/verifier workflow, explicit LIVE request, sourced geometry, and a validated backend result
-Detection accuracy                  Requires independent reference-mask validation
-Do not present demo outputs as official warnings, verified satellite detections, or authoritative exposure measurements. The backend documentation explicitly notes that the current Python response is an area estimate, not a flood-polygon layer. Confidence and permanent-water area remain unknown unless supplied and calibrated by the backend.
-A failed live processing request should remain failed; it should not silently become a demo result.
-◈ Security & Responsible Deployment
+```
+
+For full live-analysis requirements and request fields, read [`backend/README.md`](backend/README.md).
+
+</details>
+
+---
+
+## Data Modes & Limitations
+
+DeltaShield has **demo workflows** and an **optional live geospatial path**. Treat them differently.
+
+| Capability | Status |
+|---|---|
+| Node application | Includes local application-store behavior |
+| External AI | Optional; needs valid Gemini configuration |
+| Supabase | Optional cloud persistence |
+| Python Earth Engine service | Optional reference backend |
+| Earth Engine processing | Needs valid service-account credentials and successful initialization |
+| Map layers and exposure estimates | Existing estimates are marked **DEMO** in backend docs |
+| Live flood analysis | Needs an authorized admin/verifier, an explicit LIVE request, sourced geometry, and a validated backend result |
+| Detection accuracy | Needs independent reference-mask validation |
+
+> [!WARNING]
+> Do not present demo outputs as official warnings, verified satellite detections, or authoritative exposure measurements.
+
+- The current Python response is an **area estimate**, not a flood-polygon layer.
+- Confidence and permanent-water area stay **unknown** unless the backend supplies and calibrates them.
+- A failed live request must stay failed. It must not silently become a demo result.
+
+---
+
+## Security & Responsible Deployment
+
 Before exposing this project to real users:
-Set a strong, unique SESSION_SECRET.
-Store secrets in the deployment platform's secret manager.
-Never expose SUPABASE_SERVICE_ROLE_KEY or private Earth Engine credentials to browser code.
-Review CORS origins; do not use permissive origins in a production deployment.
-Review authentication, role checks, session handling, and authorization for every write endpoint.
-Configure HTTPS and secure cookie settings for the deployment environment.
-Apply rate limits and request-size limits to public endpoints.
-Validate and sanitize user-submitted text, files, and GeoJSON.
-Back up persistent data and test restoration procedures.
-Establish monitoring, audit retention, incident response, and data-retention policies.
-Independently validate geospatial outputs before using them in operational decisions.
-This README describes the repository configuration and is not a security certification or production-readiness guarantee.
-◈ Testing & Quality Checks
-Run the available checks:
+
+- [ ] Set a strong, unique `SESSION_SECRET`
+- [ ] Store secrets in your platform's secret manager
+- [ ] Never expose `SUPABASE_SERVICE_ROLE_KEY` or Earth Engine credentials to the browser
+- [ ] Restrict CORS origins
+- [ ] Review authentication, roles, sessions, and authorization on every write endpoint
+- [ ] Enable HTTPS and secure cookies
+- [ ] Apply rate limits and request-size limits
+- [ ] Validate and sanitize user text, files, and GeoJSON
+- [ ] Back up data and test restoration
+- [ ] Set up monitoring, audit retention, incident response, and data-retention policies
+- [ ] Independently validate geospatial outputs before operational use
+
+> [!NOTE]
+> This README is not a security certification or a production-readiness guarantee.
+
+---
+
+## Testing & Quality Checks
+
+```bash
 npm run lint
 npm test
 npm run build
-The repository includes focused test files for community reports and prediction reliability. Passing these checks does not by itself validate the accuracy of external feeds, AI-generated content, satellite classifications, or disaster-response decisions.
-◈ Contribution Workflow
-Create a focused branch from the main development branch.
-Keep changes scoped to a specific page, service, or workflow.
-Preserve the separation between demo data and validated live data.
-Add or update tests for domain logic and API behavior.
-Run linting, tests, and the production build.
-Document new environment variables and integration requirements.
-Submit a pull request with screenshots for visual changes and clear test notes.
-Suggested branch naming:
-feature/<short-description>
-fix/<short-description>
-docs/<short-description>
-◈ Roadmap
-Potential next engineering milestones --- not claims that these features are already complete:
-[ ]
-Publish a versioned API specification (OpenAPI) for the Node service.
-[ ]
-Add end-to-end tests for critical user journeys.
-[ ]
-Add observability: structured logs, metrics, traces, and alerting.
-[ ]
-Add reproducible data provenance for every forecast and geospatial output.
-[ ]
-Validate flood classifications against independent reference datasets.
-[ ]
-Add explicit freshness and confidence indicators to every live-data panel.
-[ ]
-Add deployment profiles for local, staging, and production environments.
-[ ]
-Add database migration and backup/restore automation.
-[ ]
-Add accessibility checks and responsive visual regression tests.
-[ ]
-Publish operational runbooks for warning, verification, and relief workflows.
-◈ Project Values
-Clarity over false certainty. Distinguish measured data, model output, user reports, and demonstration content.
-People before dashboards. Make information understandable and useful to the communities and teams who need it.
-Traceability by design. Preserve source, timestamp, processing mode, and verification status wherever possible.
-Resilience through coordination. Connect intelligence with preparedness, response, agriculture, and relief workflows.
-::: {align="center"}
-DELTASHIELD
-আগাম সতর্কতা, নিরাপদ বাংলাদেশ।
-Early warning. Better coordination. A safer Bangladesh.
-<br/>{=html}
-<sub>{=html}Built for exploration, engineering, and responsible disaster-resilience innovation.</sub>{=html} :::
+```
+
+Passing these checks does not prove the accuracy of external feeds, AI content, satellite classifications, or disaster-response decisions.
+
+---
+
+## Contributing
+
+1. Create a focused branch from the main development branch
+2. Keep changes limited to one page, service, or workflow
+3. Keep demo data and validated live data separate
+4. Add or update tests for domain logic and API behavior
+5. Run linting, tests, and the production build
+6. Document new environment variables and integrations
+7. Open a pull request with test notes and screenshots for visual changes
+
+**Branch naming:** `feature/<name>` · `fix/<name>` · `docs/<name>`
+
+---
+
+## Roadmap
+
+These are future milestones, not completed features.
+
+- [ ] Publish a versioned OpenAPI specification
+- [ ] Add end-to-end tests for critical user journeys
+- [ ] Add structured logs, metrics, traces, and alerting
+- [ ] Add data provenance for every forecast and geospatial output
+- [ ] Validate flood classifications against independent datasets
+- [ ] Show freshness and confidence on every live-data panel
+- [ ] Add local, staging, and production deployment profiles
+- [ ] Automate database migration and backup/restore
+- [ ] Add accessibility and responsive visual tests
+- [ ] Publish runbooks for warning, verification, and relief workflows
+
+---
+
+## Project Values
+
+| Value | Meaning |
+|---|---|
+| 🔍 **Clarity over false certainty** | Separate measured data, model output, user reports, and demo content |
+| 🤝 **People before dashboards** | Make information useful to the communities and teams who need it |
+| 🧾 **Traceability by design** | Keep source, timestamp, processing mode, and verification status |
+| 🔗 **Resilience through coordination** | Connect intelligence with preparedness, response, agriculture, and relief |
+
+---
+
+<div align="center">
+
+## 🛡️ DELTASHIELD
+
+### আগাম সতর্কতা, নিরাপদ বাংলাদেশ।
+
+**Early warning. Better coordination. A safer Bangladesh.**
+
+<sub>Built for exploration, engineering, and responsible disaster-resilience innovation.</sub>
+
+</div>
